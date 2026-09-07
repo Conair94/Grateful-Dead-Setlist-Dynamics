@@ -6,7 +6,8 @@
     <title>Grateful Dead Setlist Graph</title>
     <link rel="stylesheet" href="style.css">
     <!-- D3.js -->
-    <script src="https://d3js.org/d3.v7.min.js"></script>
+    <script src="vendor/d3-7.9.0.min.js"></script>
+    <script src="view-utils.js"></script>
 </head>
 <body class="light-mode">
     <button id="mobile-menu-toggle" aria-label="Open Menu">☰</button>
@@ -20,15 +21,15 @@
         </div>
 
         <nav class="page-nav" style="font-size: 0.9rem;">
-            <a href="explorer.html" style="color: var(--accent-color); font-weight: bold; text-decoration: none;">Show Explorer (mood arcs) →</a>
+            <a href="explorer.html" style="color: var(--accent-color); font-weight: bold; text-decoration: none;">Show Explorer (source records) →</a>
         </nav>
 
         <details class="ui-section">
-... (rest of the file) ...
+            <summary>About This Project</summary>
             <div class="section-content" style="font-size: 0.85rem; line-height: 1.4;">
-                <p style="margin-top: 0; margin-bottom: 8px;"><strong>About:</strong> This interactive visualization explores the setlist dynamics of the Grateful Dead. It maps how songs transition into one another, allowing you to trace historical patterns, identify common pairings, and even simulate realistically generated setlists based on different eras of the band's 30-year history.</p>
+                <p style="margin-top: 0; margin-bottom: 8px;"><strong>About:</strong> This interactive visualization explores the setlist dynamics of the Grateful Dead. It maps how songs transition into one another, allowing you to trace historical patterns, identify common pairings, and even sample illustrative setlists based on different eras of the band's 30-year history.</p>
                 <p style="margin-top: 0;"><strong>Timeframe Filter:</strong> Adjust the dates to recalculate connections based on that specific era.</p>
-                <p><strong>Graph Mode:</strong> Raw groups all plays into one node. Detailed creates separate nodes for Set 1, Set 2, and Epilogue.</p>
+                <p><strong>Graph Mode:</strong> Raw groups all plays into one node. Detailed separates source set ordinals; an encore role requires a sourced annotation.</p>
                 <p><strong>Dynamic Coloring:</strong> By default, Red nodes indicate Set 1 heavy songs; Blue nodes indicate Set 2+ heavy songs. In Detailed Mode, coloring represents how early (red) or late (blue) in the set a song is played.</p>
                 <p><strong>Generative Walk:</strong> Simulates a setlist based on historical probabilities from your selected timeframe.</p>
                 <p style="margin-bottom: 0;"><strong>Interactivity:</strong> Drag nodes to rearrange them. Click a node to isolate its historical transitions.</p>
@@ -42,7 +43,7 @@
                     <label for="time-mode">Timeline Mode</label>
                     <select id="time-mode">
                         <option value="range">Date Range (Manual)</option>
-                        <option value="window">Sliding Window (Shows)</option>
+                        <option value="window">Sliding Window (Dates)</option>
                     </select>
                 </div>
 
@@ -92,7 +93,7 @@
 
                 <div id="mode-window-container" class="hidden">
                     <div class="control-group">
-                        <label for="window-size">Shows in Window: <span id="window-size-val">100</span></label>
+                        <label for="window-size">Dates in Window: <span id="window-size-val">100</span></label>
                         <input type="range" id="window-size" min="10" max="500" value="100">
                     </div>
                     
@@ -178,7 +179,7 @@
                 <div class="control-group">
                     <label>
                         <input type="checkbox" id="include-epilogue" checked> 
-                        Include Epilogue (Encore)
+                        Include Sourced Encores
                     </label>
                 </div>
                 <div class="control-group">
@@ -187,7 +188,7 @@
                 </div>
                 <div class="control-group">
                     <button id="generate-random-walk" style="width: 100%;">Generate Random Walk</button>
-                    <button id="generate-realistic-walk" style="width: 100%; margin-top: 5px; background: var(--segue-color); color: #000;">Generate Realistic Walk</button>
+                    <button id="generate-realistic-walk" style="width: 100%; margin-top: 5px; background: var(--segue-color); color: #000;">Generate Heuristic Walk</button>
                 </div>
                 <div id="generated-setlist-output" class="hidden">
                     <h4 style="margin: 10px 0 5px 0; border-bottom: 1px solid var(--border-color);">Generated Run</h4>
@@ -235,7 +236,7 @@
             <p id="stats-placeholder">Click a node to see details</p>
             <div id="stats-content" class="hidden">
                 <h4 id="stat-title"></h4>
-                <p>Total Plays (in timeframe): <span id="stat-plays">0</span></p>
+                <p>Transition Endpoints (in timeframe): <span id="stat-plays">0</span></p>
                 <p id="stat-set-breakdown" style="font-size: 0.85rem; color: var(--accent-color); margin-top: -10px;"></p>
                 <h5>Most Common Predecessors:</h5>
                 <ul id="stat-prev"></ul>
@@ -246,6 +247,7 @@
     </div>
     <div id="sidebar-resizer"></div>
 
+    <p id="data-status" role="status" class="graph-status">Loading transition data…</p>
     <div id="graph-container"></div>
 
     <script src="app.js"></script>

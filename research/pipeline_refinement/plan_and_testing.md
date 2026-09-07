@@ -1,5 +1,7 @@
 # Implementation Plan: Pipeline Refinement (Phase 2.5)
 
+> **Historical design note (superseded 2026-09-07).** Implementation checkmarks and scientific claims below describe earlier work, not validated current conclusions. Use the [current research directions](../RESEARCH_AVENUES.md), [repository audit](../REPOSITORY_AUDIT.md), and [dataset card](../DATASET_CARD.md) for active scope, evidence, and limitations.
+
 ## Phase 1: Outlier Detection & "Best 2 of 3" Logic
 - [ ] Create `pipeline/refiner.py`.
 - [ ] Implement `detect_outliers(versions)`:

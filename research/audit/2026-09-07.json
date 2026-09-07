@@ -1,0 +1,364 @@
+{
+  "database_sha256": "fdb63ca5b03a23cefb647c7d55f33695173c1e4cc77a8c8bc74d83590e27cb73",
+  "database_bytes": 9744384,
+  "schema": [
+    {
+      "type": "index",
+      "name": "idx_show_id",
+      "sql": "CREATE INDEX idx_show_id ON show_songs(show_id)"
+    },
+    {
+      "type": "index",
+      "name": "idx_song_id",
+      "sql": "CREATE INDEX idx_song_id ON show_songs(song_id)"
+    },
+    {
+      "type": "table",
+      "name": "show_songs",
+      "sql": "CREATE TABLE show_songs (\n        id INTEGER PRIMARY KEY AUTOINCREMENT,\n        show_id TEXT,\n        set_id TEXT,\n        set_sequence INTEGER,\n        song_sequence INTEGER,\n        song_id TEXT,\n        title TEXT,\n        segue BOOLEAN,\n        FOREIGN KEY(show_id) REFERENCES shows(show_id),\n        FOREIGN KEY(song_id) REFERENCES songs(song_id)\n    )"
+    },
+    {
+      "type": "table",
+      "name": "shows",
+      "sql": "CREATE TABLE shows (\n        show_id TEXT PRIMARY KEY,\n        show_date TEXT,\n        venue_id TEXT,\n        venue_name TEXT,\n        city TEXT,\n        state TEXT,\n        country TEXT\n    )"
+    },
+    {
+      "type": "table",
+      "name": "songs",
+      "sql": "CREATE TABLE songs (\n        song_id TEXT PRIMARY KEY,\n        title TEXT\n    )"
+    }
+  ],
+  "integrity_check": [
+    {
+      "integrity_check": "ok"
+    }
+  ],
+  "foreign_key_violations": [],
+  "counts": {
+    "shows": 2300,
+    "songs": 489,
+    "setlist_rows": 37551,
+    "populated_shows": 1968
+  },
+  "date_range": {
+    "first": "1965-05-05T00:00:00",
+    "last": "1995-07-09T00:00:00"
+  },
+  "coverage_by_year": [
+    {
+      "year": "1965",
+      "shows": 11,
+      "empty_shows": 11
+    },
+    {
+      "year": "1966",
+      "shows": 99,
+      "empty_shows": 81
+    },
+    {
+      "year": "1967",
+      "shows": 114,
+      "empty_shows": 96
+    },
+    {
+      "year": "1968",
+      "shows": 126,
+      "empty_shows": 102
+    },
+    {
+      "year": "1969",
+      "shows": 136,
+      "empty_shows": 21
+    },
+    {
+      "year": "1970",
+      "shows": 144,
+      "empty_shows": 21
+    },
+    {
+      "year": "1971",
+      "shows": 77,
+      "empty_shows": 0
+    },
+    {
+      "year": "1972",
+      "shows": 84,
+      "empty_shows": 0
+    },
+    {
+      "year": "1973",
+      "shows": 72,
+      "empty_shows": 0
+    },
+    {
+      "year": "1974",
+      "shows": 40,
+      "empty_shows": 0
+    },
+    {
+      "year": "1975",
+      "shows": 4,
+      "empty_shows": 0
+    },
+    {
+      "year": "1976",
+      "shows": 41,
+      "empty_shows": 0
+    },
+    {
+      "year": "1977",
+      "shows": 60,
+      "empty_shows": 0
+    },
+    {
+      "year": "1978",
+      "shows": 82,
+      "empty_shows": 0
+    },
+    {
+      "year": "1979",
+      "shows": 75,
+      "empty_shows": 0
+    },
+    {
+      "year": "1980",
+      "shows": 86,
+      "empty_shows": 0
+    },
+    {
+      "year": "1981",
+      "shows": 85,
+      "empty_shows": 0
+    },
+    {
+      "year": "1982",
+      "shows": 61,
+      "empty_shows": 0
+    },
+    {
+      "year": "1983",
+      "shows": 66,
+      "empty_shows": 0
+    },
+    {
+      "year": "1984",
+      "shows": 64,
+      "empty_shows": 0
+    },
+    {
+      "year": "1985",
+      "shows": 71,
+      "empty_shows": 0
+    },
+    {
+      "year": "1986",
+      "shows": 46,
+      "empty_shows": 0
+    },
+    {
+      "year": "1987",
+      "shows": 85,
+      "empty_shows": 0
+    },
+    {
+      "year": "1988",
+      "shows": 80,
+      "empty_shows": 0
+    },
+    {
+      "year": "1989",
+      "shows": 73,
+      "empty_shows": 0
+    },
+    {
+      "year": "1990",
+      "shows": 74,
+      "empty_shows": 0
+    },
+    {
+      "year": "1991",
+      "shows": 77,
+      "empty_shows": 0
+    },
+    {
+      "year": "1992",
+      "shows": 55,
+      "empty_shows": 0
+    },
+    {
+      "year": "1993",
+      "shows": 81,
+      "empty_shows": 0
+    },
+    {
+      "year": "1994",
+      "shows": 84,
+      "empty_shows": 0
+    },
+    {
+      "year": "1995",
+      "shows": 47,
+      "empty_shows": 0
+    }
+  ],
+  "position_collisions": [
+    {
+      "show_id": "3886770d-b630-406c-ba86-b8d92135bbe2",
+      "show_date": "1986-04-13T00:00:00",
+      "set_sequence": 1,
+      "song_sequence": 6,
+      "rows_at_position": 2,
+      "titles": "Peggy O | Supplication Jam"
+    }
+  ],
+  "dates_with_multiple_populated_shows": [
+    {
+      "date": "1967-01-14",
+      "shows": 2
+    },
+    {
+      "date": "1967-08-05",
+      "shows": 2
+    },
+    {
+      "date": "1968-06-14",
+      "shows": 2
+    },
+    {
+      "date": "1968-09-01",
+      "shows": 2
+    },
+    {
+      "date": "1969-02-07",
+      "shows": 2
+    },
+    {
+      "date": "1969-02-11",
+      "shows": 2
+    },
+    {
+      "date": "1969-05-03",
+      "shows": 2
+    },
+    {
+      "date": "1969-06-21",
+      "shows": 2
+    },
+    {
+      "date": "1970-01-02",
+      "shows": 2
+    },
+    {
+      "date": "1970-02-11",
+      "shows": 2
+    },
+    {
+      "date": "1970-02-13",
+      "shows": 2
+    },
+    {
+      "date": "1970-02-14",
+      "shows": 2
+    },
+    {
+      "date": "1970-03-21",
+      "shows": 2
+    },
+    {
+      "date": "1970-05-15",
+      "shows": 2
+    },
+    {
+      "date": "1970-06-24",
+      "shows": 2
+    },
+    {
+      "date": "1970-10-30",
+      "shows": 2
+    },
+    {
+      "date": "1970-10-31",
+      "shows": 2
+    },
+    {
+      "date": "1970-11-06",
+      "shows": 2
+    },
+    {
+      "date": "1970-11-07",
+      "shows": 2
+    },
+    {
+      "date": "1978-11-17",
+      "shows": 2
+    }
+  ],
+  "null_setlist_fields": {
+    "show_id": 0,
+    "song_id": 0,
+    "set_id": 0,
+    "set_sequence": 0,
+    "song_sequence": 0,
+    "segue": 0
+  },
+  "invalid_dates": [],
+  "duplicate_song_titles": [],
+  "title_mismatch_rows": 0,
+  "sequence_gap_sets": [],
+  "long_third_or_later_sets": {
+    "sets": 84,
+    "rows": 627
+  },
+  "repeated_song_groups": {
+    "shows": 378,
+    "show_song_groups": 540
+  },
+  "shows_with_fewer_than_five_rows": 33,
+  "segue_counts": [
+    {
+      "segue": 0,
+      "n": 32578
+    },
+    {
+      "segue": 1,
+      "n": 4973
+    }
+  ],
+  "ordered_show_query_plan": [
+    {
+      "id": 4,
+      "parent": 0,
+      "notused": 0,
+      "detail": "SEARCH show_songs USING INDEX idx_show_id (show_id=?)"
+    },
+    {
+      "id": 15,
+      "parent": 0,
+      "notused": 0,
+      "detail": "USE TEMP B-TREE FOR ORDER BY"
+    }
+  ],
+  "refined_features": {
+    "files": 486,
+    "sha256_sorted_filenames_and_contents": "ebef701f0781ad5993f3efc90ebca21818f9db005065c4db04e1737aee70b1b3",
+    "missing_catalog_titles": [
+      "Forever Young",
+      "Sage And Spirit",
+      "Salt Lake City"
+    ],
+    "extra_titles": [],
+    "duplicate_titles": [],
+    "normalized_feature_count_distribution": {
+      "51": 486
+    },
+    "raw_version_count_distribution": {
+      "0": 21,
+      "1": 56,
+      "2": 144,
+      "3": 265
+    },
+    "mood_valence_arousal_keys": [],
+    "titles_with_nonfinite_features": []
+  },
+  "database_hash_unchanged": true
+}

@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "grateful-dead-setlist-dynamics"
+version = "0.2.0"
+description = "Source-preserving setlist exploration and sequence research"
+requires-python = ">=3.11"
+dependencies = ["requests>=2.32.5,<3"]
+
+[project.optional-dependencies]
+model = ["numpy>=2.3,<3", "torch>=2.11,<3"]
+analysis = ["pandas>=2.3,<3", "networkx>=3.6,<4"]
+audio = ["numpy>=2.3,<3", "yt-dlp>=2026.3.3"]
+
+[tool.setuptools.packages.find]
+include = ["setlist*", "Processing*", "pipeline*", "models*"]
+exclude = ["models.runs*"]

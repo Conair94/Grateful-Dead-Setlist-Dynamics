@@ -1,5 +1,7 @@
 # Design Doc: Era Transition Verification
 
+> **Historical design note (superseded 2026-09-07).** Implementation checkmarks and scientific claims below describe earlier work, not validated current conclusions. Use the [current research directions](../RESEARCH_AVENUES.md), [repository audit](../REPOSITORY_AUDIT.md), and [dataset card](../DATASET_CARD.md) for active scope, evidence, and limitations.
+
 ## 1. Requirements
 *   **Goal:** Quantitatively prove that Grateful Dead "Eras" are distinct sonic and structural entities.
 *   **Hypothesis:** Sonic shifts (BPM/Loudness) will lag or lead structural shifts (Transition Probabilities).

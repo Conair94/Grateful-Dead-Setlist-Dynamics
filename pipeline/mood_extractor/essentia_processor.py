@@ -10,7 +10,7 @@ logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(
 
 def extract_mood_features(audio_path):
     """
-    Extract high-level mood features from an audio file using Essentia.
+    Extract acoustic descriptors with MusicExtractor; no emotion model is implied.
     """
     if not os.path.exists(audio_path):
         logging.error(f"Audio file not found: {audio_path}")
@@ -28,10 +28,6 @@ def extract_mood_features(audio_path):
         except:
             pass
 
-        # Load audio
-        loader = es.MonoLoader(filename=audio_path)
-        audio = loader()
-        
         # Use MusicExtractor for a comprehensive set of features
         extractor = es.MusicExtractor()
         features, features_stats = extractor(audio_path)

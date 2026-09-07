@@ -80,13 +80,15 @@ linkGroup = container.append("g").attr("class", "layer-links");
 nodeGroup = container.append("g").attr("class", "layer-nodes");
 labelGroup = container.append("g").attr("class", "layer-labels");
 
-// Initialize random 1-year timeframe to prevent initial lag
-const randomYear = Math.floor(Math.random() * (1995 - 1965 + 1)) + 1965;
+// A fixed initial year avoids empty-source years and makes the initial view repeatable.
+const randomYear = 1977;
 document.getElementById('start-date').value = `${randomYear}-01`;
 document.getElementById('end-date').value = `${randomYear}-12`;
 
 // Load data
-d3.json("data/graph_data.json").then(data => {
+SetlistView.loadDataset("data/graph_data.json").then(data => {
+    if (!Array.isArray(data.nodes) || !Array.isArray(data.edges)) throw new Error('Invalid graph data');
+    document.getElementById('data-status').textContent = `${data.manifest.sequence_eligible_shows} source sequences · ${data.manifest.shows - data.manifest.sequence_eligible_shows} excluded (missing or uncertain). Set numbers do not assert encore roles.`;
     rawNodes = data.nodes;
     rawNodes.forEach(n => rawNodesMap.set(n.id, n));
     rawEdges = data.edges;
@@ -112,6 +114,8 @@ d3.json("data/graph_data.json").then(data => {
     });
 
     updateGraph();
+}).catch(error => {
+    document.getElementById('data-status').textContent = `Unable to load graph data: ${error.message}. Reload to retry.`;
 });
 
 // Event Listeners Initialization
@@ -425,7 +429,17 @@ window.addEventListener('resize', () => {
     }
 });
 
+let graphUpdateQueued = false;
 function updateGraph() {
+    if (!rawEdges.length || graphUpdateQueued) return;
+    graphUpdateQueued = true;
+    requestAnimationFrame(() => {
+        graphUpdateQueued = false;
+        rebuildGraph();
+    });
+}
+
+function rebuildGraph() {
     const timeModeElement = document.getElementById('time-mode');
     const timeMode = timeModeElement ? timeModeElement.value : 'range';
     const segueOnly = document.getElementById('segue-only').checked;
@@ -513,6 +527,8 @@ function updateGraph() {
         }
     }
 
+    currentFilteredEdges = finalEdges;
+
     // Aggregate edges
     let edgeCounts = {};
     let nodeDegrees = {};
@@ -562,6 +578,7 @@ function updateGraph() {
         graphData.nodes.forEach(n => oldNodesMap.set(n.id, n));
     }
 
+    const initialPositions = SetlistView.neighborPositions(Object.values(edgeCounts), oldNodesMap);
     let activeNodesMap = new Map();
     const currentNodesIds = new Set(edgesB.flatMap(e => edgeEndpointIds(e, graphMode)));
     
@@ -592,18 +609,7 @@ function updateGraph() {
                     else if (nodeId === 'END') { nodeObj.x = width * 2.5; nodeObj.y = height / 2; }
                 } else {
                     // Smarter Placement: Average positions of all existing neighbors
-                    let sumX = 0, sumY = 0, count = 0;
-                    for (const key in edgeCounts) {
-                        const edge = edgeCounts[key];
-                        if (edge.source === nodeId && oldNodesMap.has(edge.target)) {
-                            const n = oldNodesMap.get(edge.target);
-                            sumX += n.x; sumY += n.y; count++;
-                        }
-                        if (edge.target === nodeId && oldNodesMap.has(edge.source)) {
-                            const n = oldNodesMap.get(edge.source);
-                            sumX += n.x; sumY += n.y; count++;
-                        }
-                    }
+                    const {x: sumX, y: sumY, count} = initialPositions.get(nodeId) || {x: 0, y: 0, count: 0};
 
                     if (count > 0) {
                         nodeObj.x = sumX / count + (Math.random() - 0.5) * 20;
@@ -632,7 +638,8 @@ function updateGraph() {
                 if (!oldNodesMap.has(nodeId) && graphMode === 'detailed') {
                     if (setType === 'set1') nodeObj.title += " (Set 1)";
                     else if (setType === 'set2') nodeObj.title += " (Set 2)";
-                    else if (setType === 'epilogue') nodeObj.title += " (Encore)";
+                    else if (setType === 'epilogue') nodeObj.title += " (Sourced Encore)";
+                    else if (/^set\d+$/.test(setType)) nodeObj.title += ` (Set ${setType.slice(3)})`;
                 }
             }
             activeNodesMap.set(nodeId, nodeObj);
@@ -709,7 +716,7 @@ function renderGraph() {
     // Update nodeElements to include ALL circles in the DOM
     nodeElements = nodeGroup.selectAll("circle");
     
-    nodesEnter.merge(nodes).select("title").text(d => d.title + " (" + d.degree + " plays)");
+    nodesEnter.merge(nodes).select("title").text(d => d.title + " (" + d.degree + " transition endpoints)");
 
     nodesEnter.merge(nodes).transition().duration(transitionDuration)
         .attr("r", d => d.type === 'special' ? 12 : Math.max(3, Math.min(15, Math.sqrt(d.degree))));
@@ -910,7 +917,8 @@ function showStats(nodeData) {
         if (l.target.id === nodeData.id) {
             incoming.push({ title: l.source.title, weight: l.weight, source: l.source, target: l.target });
             connectedNodeIds.add(l.source.id);
-        } else if (l.source.id === nodeData.id) {
+        }
+        if (l.source.id === nodeData.id) {
             outgoing.push({ title: l.target.title, weight: l.weight, source: l.source, target: l.target });
             connectedNodeIds.add(l.target.id);
         }
@@ -942,7 +950,11 @@ function showStats(nodeData) {
     incoming.slice(0, 10).forEach(i => {
         const li = document.createElement('li');
         li.classList.add('transition-item');
-        li.innerHTML = `<span>← ${i.title} (${i.weight}x)</span><div class="date-list hidden"></div>`;
+        const text = document.createElement('span');
+        text.textContent = `← ${i.title} (${i.weight}x)`;
+        const dates = document.createElement('div');
+        dates.className = 'date-list hidden';
+        li.append(text, dates);
         li.onclick = (e) => {
             e.stopPropagation();
             toggleTransitionDates(li, i.source, i.target);
@@ -955,7 +967,11 @@ function showStats(nodeData) {
     outgoing.slice(0, 10).forEach(o => {
         const li = document.createElement('li');
         li.classList.add('transition-item');
-        li.innerHTML = `<span>${o.title} (${o.weight}x) →</span><div class="date-list hidden"></div>`;
+        const text = document.createElement('span');
+        text.textContent = `${o.title} (${o.weight}x) →`;
+        const dates = document.createElement('div');
+        dates.className = 'date-list hidden';
+        li.append(text, dates);
         li.onclick = (e) => {
             e.stopPropagation();
             toggleTransitionDates(li, o.source, o.target);
@@ -982,14 +998,22 @@ function toggleTransitionDates(li, sourceNode, targetNode) {
 
     matches.sort((a, b) => a.date.localeCompare(b.date));
 
+    dateListDiv.replaceChildren();
     if (matches.length === 0) {
-        dateListDiv.innerHTML = "<div>No data found</div>";
+        dateListDiv.textContent = 'No data found';
     } else {
-        // Each date deep-links into the Show Explorer for that show
-        dateListDiv.innerHTML = matches.map(m => {
-            const d = m.date.split('T')[0];
-            return `<div><a href="explorer.html#${d}" target="_blank" onclick="event.stopPropagation()" style="color: var(--accent-color); text-decoration: none;" title="Open in Show Explorer">${d} ↗</a></div>`;
-        }).join('');
+        matches.forEach(match => {
+            const row = document.createElement('div');
+            const link = document.createElement('a');
+            link.href = 'explorer.html#' + encodeURIComponent(match.show_id);
+            link.target = '_blank';
+            link.rel = 'noopener';
+            link.textContent = `${match.date} [${match.show_id.slice(0, 8)}] ↗`;
+            link.title = 'Open source show in Show Explorer';
+            link.addEventListener('click', event => event.stopPropagation());
+            row.appendChild(link);
+            dateListDiv.appendChild(row);
+        });
     }
     dateListDiv.classList.remove('hidden');
 }
@@ -1021,6 +1045,7 @@ function highlightNode() {
 
 // Markov Chain Generator
 async function generateSetlistWalk(enforceRealisticRules = false) {
+    if (!graphData?.nodes?.length) return;
     const walkDuration = parseInt(document.getElementById('walk-speed').value) || 800;
     const outputEl = document.getElementById('generated-setlist-output');
     if (outputEl) outputEl.classList.remove('hidden');
@@ -1084,6 +1109,7 @@ async function generateSetlistWalk(enforceRealisticRules = false) {
             }
         }
         
+        if (!includeEpilogue) options = options.filter(link => link.target.id !== 'ENCORE_BREAK');
         if (options.length === 0) break;
 
         const totalWeight = options.reduce((sum, l) => sum + l.weight, 0);
@@ -1129,7 +1155,7 @@ async function generateSetlistWalk(enforceRealisticRules = false) {
 
         if (nextNode.type !== 'special') {
             const li = document.createElement('li');
-            li.innerText = nextNode.title.replace(' (Set 1)', '').replace(' (Set 2)', '').replace(' (Encore)', '');
+            li.innerText = nextNode.title.replace(/ \(Set \d+\)$/, '').replace(' (Sourced Encore)', '');
             if (selectedLink.segue) li.innerText += " ->";
             if (ul) {
                 ul.appendChild(li);
@@ -1142,7 +1168,7 @@ async function generateSetlistWalk(enforceRealisticRules = false) {
             if (ul) ul.appendChild(li);
         } else if (nextNode.id === 'ENCORE_BREAK') {
             const li = document.createElement('li');
-            li.innerHTML = "<em>-- Encore --</em>";
+            li.textContent = "-- Sourced Encore --";
             li.style.color = "var(--accent-color)";
             if (ul) ul.appendChild(li);
         }

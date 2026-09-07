@@ -1,101 +1,51 @@
-# Grateful Dead Setlist Dynamics: Research Tracker
+# Grateful Dead Setlist Dynamics: project tracker
 
-This document tracks the progress, goals, and organizational structure of the machine learning research project focused on jam band setlist dynamics.
+**Updated 2026-09-07. Current phase: engineering refresh implemented; research brainstorming deferred.**
 
-## 🎯 Research Goals
+The SQLite source corpus is the durable project asset. Runtime fixes preserve the original database and historical descriptor files. Paper topics remain open for a later brainstorming session; the existing plans are reference material, not selected specifications.
 
-### 1. Cultural & Aesthetic Analysis (SWPACA)
-*   **Objective:** Gain a deeper understanding of the cultural and aesthetic impact of the setlist creation process as embodied by the Grateful Dead.
-*   **Methodology:** Use modern analytical and machine learning techniques to explore anthropological and cultural themes.
-*   **Target:** Publication in the Southwest Pop Culture Association (SWPACA) Grateful Dead conference.
+## Completed work
 
-### 2. Mood Signal & Setlist Fingerprinting (ISMIR)
-*   **Objective:** Extract "mood signals" from song sequences to create a "setlist fingerprint" for bands and specific eras.
-*   **Capabilities:**
-    *   Quantitative comparison of "live music magic" across jam bands.
-    *   Cross-band setlist generation (e.g., generating a Phish setlist in the style of late 70s Grateful Dead).
-*   **Target:** Publication in the International Society for Music Information Retrieval (ISMIR) conference.
+- [x] Repository/data audit with reproducible evidence and a source dataset card.
+- [x] Shared source adapter for graph, explorer and modeling, with stable IDs, coverage, ambiguity detection and sourced-only encore roles.
+- [x] Safe working-copy ingestion: foreign keys, validated transactional refresh, acquisition history, bounded network calls and explicit paths.
+- [x] Local snapshot/restore tool and an actual checksum/integrity/restore verification of the preserved database.
+- [x] Corrected model support, date-grouped splits, training-only vocabulary, explicit new-song outcomes, context-conditioned baseline and validation tuning.
+- [x] Seeded training, independent run directories, input/code/split/environment manifests, per-target metrics and self-describing inference checkpoints.
+- [x] Conservative audio search, retained source URLs, refresh-aware overrides, isolated temporary files and a provenance gate.
+- [x] New-directory refinement without debut-era normalization; historical features kept intact and unverified descriptors shown only with opt-in.
+- [x] Explorer includes all 2,300 source shows; CSV/event links preserve identity and uncertainty. Source recording metadata is inspectable.
+- [x] Safe imported text, visible error/coverage states, local pinned D3, compressed exports, bulk DB reads and linear graph neighbor initialization.
+- [x] Regression tests, package extras, observed dependency profiles, fresh core installation, repository verifier and CI workflow.
+- [x] Prior venue/literature research retained as provisional brainstorming material.
 
----
+Detailed mapping of audit findings to changes and remaining limits: [implementation status](research/IMPLEMENTATION_STATUS.md). Operating instructions: [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## 🛠 Project Roadmap
+## Verified current state
 
-### Phase 1: Foundation & Analytics
-*   **Grateful Dead Analytics:**
-    *   Further work on existing data to deepen baseline insights.
-*   **Cross-Band Data Acquisition:**
-    *   Scrape setlist data for secondary bands (Phish, Phish.net API, etc.) to enable comparative analysis.
-*   **Website Expansion:**
-    *   [x] **Phase 1a:** Added interactive transition inspection (click predecessors/successors to see concert dates).
-    *   [x] **Phase 1b:** Show Explorer page (`docs/explorer.html`): per-show setlist browser, mood arc chart, show-vs-show comparison, date deep-links, CSV export.
+| Component | Evidence |
+| --- | --- |
+| Source database | 2,300 shows, 1,968 populated, 489 catalog IDs, 37,551 rows; checksum unchanged |
+| Shared sequence view | 1,967 eligible shows; 332 without rows and one ambiguous-order show excluded |
+| Public artifacts | All 2,300 shows in explorer; 493 graph nodes and 42,803 source-linked edges |
+| Default chronological model split | 1,577 / 194 / 196 shows; same-date events grouped; training-known vocabulary plus NEW_SONG |
+| Automated verification | 25 Python and 5 JavaScript tests; syntax, local links, gzip parity and export-contract checks |
+| Runtime verification | Full-corpus count comparison, one-epoch transformer smoke run and checkpoint reload checks |
+| Browser checks | Graph/all-time rendering, descriptor opt-in, missing records and same-day event link/reload |
+| Environment | Fresh core installation passed; existing macOS model environment recorded; full audio installation not tested |
 
-### Phase 2: Data Engineering (The Pipeline)
-*   **Audio Extraction Pipeline:**
-    *   [x] **Search Strategy:** Use YouTube to find "Song Name + Artist + Live".
-    *   [x] **Fetch Logic:** Implement a download module (using `yt-dlp`) for temporary audio extraction.
-    *   [x] **Popularity Filtering:** Fetch the 3 most popular/relevant videos per song.
-*   **Feature Engineering:**
-    *   [x] **Mood Extraction:** Use **Essentia** to extract mood feature vectors.
-    *   [x] **Ensemble Averaging:** Average the feature vectors from 3 performances.
-    *   [x] **Data Quality (QA):** Implemented outlier detection (BPM, Danceability).
-*   **Phase 2.5: Refinement & Normalization [NEW]**
-    *   [x] **Best 2 of 3 Logic:** Automatically discard sonic outliers to improve ensemble accuracy.
-    *   [x] **Era-Normalization:** Implemented Z-Score normalization based on 5-year buckets (1965-1995) to remove recording quality bias.
-    *   [x] **Manual Override System:** Added `manual_overrides.json` support for specific URLs (YouTube, Archive.org, SoundCloud) or marking songs as `SKIP` (unfindable).
-    *   [x] **Refinement Script:** Created `pipeline/refiner.py` to batch process the entire catalog into `data/refined/`.
+## Remaining work requiring evidence or a project decision
 
-### Phase 3: Modeling & Generation
-*   **Comparison Framework:**
-    *   Develop methods to compare fingerprints between bands/eras.
-*   **Setlist Mood Visualization:**
-    *   [x] **Design & Plan Complete:** (See `research/mood_arc_viz/`)
-    *   [x] **Implementation:** Mood arcs live on the Show Explorer page (catalog-average features; per-performance features are future work, see `research/RESEARCH_AVENUES.md` B1).
-*   **Generative Modeling:**
-    *   [ ] **Energy Archetypes:** (See `research/energy_archetypes/`) Define structural shapes of shows.
-    *   [ ] **Era Verification:** (See `research/era_transitions/`) Quantitatively verify historical era boundaries.
-    *   [x] **Next-Song Prediction / Setlist Generator:** (See `research/next_song_prediction/` and `models/setlist_forecasting/`) Era-conditioned causal transformer + Markov/unigram baselines, trained and evaluated; era-conditioned sampling works.
+1. **Historical adjudication:** resolve or preserve the 1986-04-13 conflicting position with sources. Review actual completeness and set roles; code flags uncertainty without inventing facts.
+2. **Audio provenance:** review performer identity, dates and source rights before approving existing vectors or collecting replacement recordings. No automated label can supply that evidence.
+3. **Distribution:** decide code/data licensing, dataset citation and permitted database access/release. A local verified snapshot exists; an off-machine backup and publicly distributable database release remain separate tasks.
+4. **Research selection:** brainstorm the user's additional ideas before choosing questions, models, sampling periods or paper claims. No cultural or ML pilot is scheduled or selected.
+5. **Scientific evaluation after selection:** choose stronger comparisons, rolling origins, multi-seed and tour-aware uncertainty, and any additional corpus/audio collection required by the eventual question. The fixed benchmark is an engineering foundation, not a completed paper result.
 
-### Phase 4: Synthesis & Publication
-*   **Research Questions:**
-    *   **Song Evolution:** Does the "fingerprint" of a specific song (e.g., "Dark Star") fundamentally change over different eras (1969 vs. 1974 vs. 1990)?
-    *   **The "Magic" Variable:** Can we quantitatively isolate the "spark" of highly-rated shows vs. average ones?
-*   **Validation:**
-    *   Perform "Turing Tests" for setlists—have experts/community members rate generated vs. authentic setlists.
-*   **Paper Drafting:**
-    *   Prepare manuscripts for SWPACA and ISMIR based on synthesized findings.
-*   **Final Synthesis:**
-    *   Consolidate findings and package the project into a finished research artifact.
+The [SWPACA plan](research/SWPACA_RESEARCH_PLAN.md), [ISMIR plan](research/ISMIR_RESEARCH_PLAN.md) and [research options](research/RESEARCH_AVENUES.md) remain inputs for later discussion. Recheck venue deadlines and rules when a target is selected.
 
----
+## Maintenance boundaries
 
-## 📁 Directory Structure (Updated)
+Keep acquired source snapshots immutable, ingest into separate working copies, and preserve `Legacy Files/`. Any schema change must update the scraper, shared adapter, both exporters and fixtures together. Extraction belongs in `pipeline/`, models in `models/`, source-view logic in `setlist/`, research notes in `research/`, and the static public site in `docs/`.
 
-```text
-/
-├── data/                   # Data storage
-├── docs/                   # Frontend and visualization
-├── models/                 # Clustering and generative models
-├── pipeline/               # Data extraction and manifest generation
-├── research/               # NEW: Design docs, plans, and research notes
-├── Legacy Files/           # Historical reference
-└── PROJECT_TRACKER.md      # This file
-```
-
----
-
-## 📈 Current Status
-*   **Current Phase:** Phase 3 (Modeling & Generation)
-*   **Last Update:** 2026-06-12
-*   **Active Focus:** Next-song prediction (rotation-aware context is the top model improvement); see `research/RESEARCH_AVENUES.md` for the ranked roadmap.
-*   **Recent Changes (2026-06-12 session):**
-    - Full code audit. Fixed: O(E²) graph-update hot loop in `docs/app.js` (all-time view now renders in ~1.5s), delta-mode weight double-counting, resize-handler force bug, encore mislabeling for 2-set shows in `Processing/export_graph_data.py` (regenerated `graph_data.json`); removed stale `tmp_backup_app.js`; completed `requirements.txt`.
-    - **Show Explorer shipped** (`docs/explorer.html`): setlist browser for all 1,968 shows, mood arc chart (5 toggleable features, catalog percentiles), two-show comparison, date deep-links, per-show CSV export. Browser-verified end to end.
-    - **Setlist forecasting shipped** (`models/setlist_forecasting/`): unigram/Markov/transformer comparison under a shared eval; transformer substantially beats the Markov baseline (see `RESULTS.md`); era-conditioned generation produces idiomatic setlists.
-    - New exporter `Processing/export_show_data.py` → `docs/data/shows.json`.
-    - Wrote `research/RESEARCH_AVENUES.md` (ranked) and `research/next_song_prediction/design_doc.md`.
-*   **Known Issues / Technical Debt:**
-    - "Mood" features contain no true valence/arousal — Essentia's TF mood models were never run (avenue B2).
-    - Audio features are per-song catalog averages, not per-performance (avenue B1).
-    - 332 shows (mostly 1965–69) have no setlist rows and are silently excluded from exports (avenue B4).
-    - Filename sanitization differs between `pipeline/coordinator.py` (`/`→`_`) and `pipeline/refiner.py` (`/`→`-`); harmless today, trap for future joins on filenames.
-
+**Session record:** September 2026 audit and research documentation were followed by implementation, regression testing, environment/browser checks and requested repository publication. Earlier June model numbers remain explicitly historical; new protocol outputs are not directly comparable without accounting for changed eligibility, targets and vocabulary.

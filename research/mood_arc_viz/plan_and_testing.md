@@ -1,5 +1,7 @@
 # Implementation Plan: Mood Arc Visualization
 
+> **Historical design note (superseded 2026-09-07).** Implementation checkmarks and scientific claims below describe earlier work, not validated current conclusions. Use the [current research directions](../RESEARCH_AVENUES.md), [repository audit](../REPOSITORY_AUDIT.md), and [dataset card](../DATASET_CARD.md) for active scope, evidence, and limitations.
+
 ## Phase 1: Data Prep
 - [ ] Create `pipeline/export_mood_manifest.py` to consolidate `data/processed/*.json` into one `docs/data/mood_data.json`.
 - [ ] Implement min-max normalization in the export script to save frontend CPU.

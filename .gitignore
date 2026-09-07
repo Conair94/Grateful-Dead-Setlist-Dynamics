@@ -51,3 +51,12 @@ include/
 
 # Model checkpoints
 models/**/*.pt
+
+# Local source snapshots, working databases, and experiment artifacts
+data/snapshots/
+data/working/
+data/**/*.db-wal
+data/**/*.db-shm
+data/**/*.db-journal
+models/runs/
+data/processed_v2/

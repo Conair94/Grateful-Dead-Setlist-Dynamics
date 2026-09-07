@@ -1,301 +1,159 @@
-import sqlite3
-import os
-import json
-import logging
-import numpy as np
-import shutil
+"""Acquire catalog descriptors with persistent source linkage and explicit refresh."""
 import argparse
-from pipeline.audio_fetcher.youtube_searcher import search_youtube_live, download_audio
-from pipeline.mood_extractor.essentia_processor import extract_mood_features
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+import importlib.metadata
+import logging
+import math
+from pathlib import Path
+import tempfile
 
-# Configure logging
-logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
+from pipeline.audio_fetcher.youtube_searcher import download_audio, search_youtube_live
+from pipeline.provenance import load_feature_catalog, output_filename, source_id
+from setlist.io import ROOT, SOURCE_DB, read_database, write_json
 
-def get_all_songs(db_path="data/raw/grateful_dead.db"):
-    """Fetch all unique song titles from the database."""
-    conn = sqlite3.connect(db_path)
-    cursor = conn.cursor()
-    cursor.execute("SELECT title FROM songs")
-    songs = [row[0] for row in cursor.fetchall()]
-    conn.close()
-    return songs
+logger = logging.getLogger(__name__)
 
-def average_features(feature_list):
-    """Average a list of feature dictionaries."""
-    if not feature_list:
-        return {}
-        
-    all_keys = set()
-    for feat in feature_list:
-        all_keys.update(feat.keys())
-        
-    averaged = {}
-    for key in all_keys:
-        vals = [feat[key] for feat in feature_list if key in feat and isinstance(feat[key], (int, float))]
-        if vals:
-            averaged[key] = np.mean(vals)
-            
-    return averaged
 
-import time
-from datetime import timedelta
-import concurrent.futures
-from tqdm import tqdm
+def get_all_songs(db_path=SOURCE_DB):
+    with read_database(db_path) as conn:
+        return [row[0] for row in conn.execute('SELECT DISTINCT title FROM songs ORDER BY title')]
 
-class TqdmLoggingHandler(logging.Handler):
-    def emit(self, record):
-        try:
-            msg = self.format(record)
-            tqdm.write(msg)
-            self.flush()
-        except (KeyboardInterrupt, SystemExit):
-            raise
-        except:
-            self.handleError(record)
 
 def get_output_filename(song_title):
-    """Generate the standardized output filename for a song."""
-    return f"{song_title.replace(' ', '_').replace('/', '_')}_features.json"
+    return output_filename(song_title)
+
+
+def average_features(feature_list):
+    keys = sorted({key for features in feature_list for key in features})
+    result = {}
+    for key in keys:
+        values = [features[key] for features in feature_list
+                  if isinstance(features.get(key), (int, float)) and math.isfinite(features[key])]
+        if values:
+            result[key] = sum(values) / len(values)
+    return result
+
+
+def check_for_outliers(versions):
+    reasons = []
+    for key, threshold in [('rhythm.bpm', 60), ('rhythm.danceability', .4)]:
+        values = [v['features'][key] for v in versions if key in v['features']]
+        if len(values) >= 2 and max(values) - min(values) > threshold:
+            reasons.append(f'{key} spread exceeds review threshold {threshold}')
+    return reasons or None
+
 
 def process_single_version(video, song_title, temp_dir):
-    """Worker function to process a single YouTube version."""
-    temp_audio_path = os.path.join(temp_dir, f"{video['id']}.wav")
-    
-    # Download at lower quality for faster turnaround
-    downloaded_path = download_audio(video['link'], temp_audio_path, temp_dir)
-    
-    if downloaded_path:
-        # Essentia features extraction
-        features = extract_mood_features(downloaded_path)
-        
-        # Clean up temp file immediately
-        if os.path.exists(downloaded_path):
-            try:
-                os.remove(downloaded_path)
-            except:
-                pass
-            
-        if features:
-            return {
-                'id': video['id'],
-                'title': video['title'],
-                'views': video['viewCount'],
-                'features': features
-            }
-    
-    return None
-
-def log_outlier(song_title, reasons, version_metadata, output_dir="data/processed"):
-    """Log flagged songs to a central review file."""
-    log_path = os.path.join(output_dir, "outliers_for_review.json")
-    
-    # Extract titles for easier review
-    version_titles = [v.get('title', 'Unknown Title') for v in version_metadata]
-    
-    entry = {
-        "song_title": song_title,
-        "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
-        "reasons": reasons,
-        "version_titles": version_titles
-    }
-    
-    data = []
-    if os.path.exists(log_path):
+    from pipeline.mood_extractor.essentia_processor import extract_mood_features
+    Path(temp_dir).mkdir(parents=True, exist_ok=True)
+    # Every version owns its temporary directory, including exceptional exits.
+    with tempfile.TemporaryDirectory(prefix='version-', dir=temp_dir) as folder:
+        downloaded = download_audio(video['link'], Path(folder) / 'recording.wav', folder)
+        features = extract_mood_features(downloaded)
+        if not features:
+            return None
         try:
-            with open(log_path, 'r') as f:
-                data = json.load(f)
-        except:
-            data = []
-            
-    data.append(entry)
-    with open(log_path, 'w') as f:
-        json.dump(data, f, indent=4)
+            extractor_version = importlib.metadata.version('essentia')
+        except importlib.metadata.PackageNotFoundError:
+            import essentia
+            extractor_version = getattr(essentia, '__version__', 'unknown')
+        return {'id': source_id(video['link']), 'source_url': video['link'],
+                'title': video['title'], 'views': video.get('viewCount', 0),
+                'artist_verified': video.get('artist_verified', False),
+                'recording_date': video.get('recording_date'),
+                'selection_method': video.get('selection_method', 'manual_url_unverified'),
+                'fetched_at': datetime.now(timezone.utc).isoformat(),
+                'extractor': {'name': 'Essentia MusicExtractor', 'version': extractor_version},
+                'audio_policy': 'bestaudio; WAV; no trimming', 'features': features}
 
-def check_for_outliers(version_metadata):
-    """
-    Check if the 3 versions are wildly different across key 'Spotify-like' features.
-    Returns a list of reasons if outliers are found, else None.
-    """
-    if len(version_metadata) < 2:
-        return None
-        
-    outlier_reasons = []
-    # Thresholds: Increased to account for Grateful Dead's stylistic evolution over 30 years.
-    # BPM spread > 60, Danceability spread > 0.4
-    keys_to_check = [
-        ('rhythm.bpm', 60, "BPM Variance"),
-        ('rhythm.danceability', 0.4, "Danceability Variance")
-    ]
-    
-    for key, threshold, label in keys_to_check:
-        vals = [v['features'].get(key) for v in version_metadata if key in v['features']]
-        if len(vals) >= 2:
-            spread = max(vals) - min(vals)
-            if spread > threshold:
-                outlier_reasons.append(f"{label}: {spread:.2f} (limit {threshold})")
-                
-    return outlier_reasons if outlier_reasons else None
 
-def process_song_pipeline(song_title, artist="Grateful Dead", top_n=3, temp_dir="data/temp", output_dir="data/processed"):
-    """Run the full pipeline for a single song using parallel threads."""
-    os.makedirs(temp_dir, exist_ok=True)
-    os.makedirs(output_dir, exist_ok=True)
-    
-    output_filename = get_output_filename(song_title)
-    output_path = os.path.join(output_dir, output_filename)
-    
-    # Load manual overrides if they exist
-    overrides_path = "data/manual_overrides.json"
-    manual_urls = []
-    if os.path.exists(overrides_path):
-        try:
-            with open(overrides_path, 'r') as f:
-                overrides = json.load(f)
-                manual_urls = overrides.get(song_title, [])
-        except Exception as e:
-            logging.error(f"Error loading overrides: {e}")
+def load_overrides(path):
+    import json
+    return json.loads(Path(path).read_text()) if Path(path).exists() else {}
 
-    # If it's an override, we might want to re-process it even if it exists
-    # but for safety let's check existence first unless it's a forced run.
-    if os.path.exists(output_path) and not manual_urls:
-        return "SKIPPED"
 
-    # Step 1: Search or use Manual URLs
-    if manual_urls:
-        if "SKIP" in [u.upper() for u in manual_urls]:
-            logging.info(f"  ⏭ Skipping '{song_title}' (Marked as UNFINDABLE)")
-            return "SKIPPED_UNFINDABLE"
-            
-        logging.info(f"  Using {len(manual_urls)} manual overrides for '{song_title}'")
-        results = []
-        for i, url in enumerate(manual_urls):
-            # Create a mock video object - let download_audio handle the real ID extraction
-            results.append({
-                'id': f"manual_{hash(url) % 1000000}", 
-                'title': f"Manual Override: {song_title}",
-                'link': url,
-                'viewCount': 0
-            })
+def pending_songs(songs, output_dir, overrides, refresh=False):
+    existing = load_feature_catalog(output_dir)
+    return [s for s in songs if refresh or s not in existing or bool(overrides.get(s))]
+
+
+def process_song_pipeline(song_title, artist='Grateful Dead', top_n=3,
+                          temp_dir=ROOT / 'data/temp', output_dir=ROOT / 'data/processed_v2',
+                          overrides=None, refresh=False):
+    if Path(output_dir).resolve() in {(ROOT / 'data/processed').resolve(), (ROOT / 'data/refined').resolve()}:
+        raise ValueError('Use a new output directory; historical feature snapshots are preserved')
+    overrides = overrides if overrides is not None else load_overrides(ROOT / 'data/manual_overrides.json')
+    manual = overrides.get(song_title, [])
+    if any(isinstance(u, str) and u.upper() == 'SKIP' for u in manual):
+        return 'SKIPPED_UNFINDABLE'
+    if not refresh and not manual and song_title in load_feature_catalog(output_dir):
+        return 'SKIPPED'
+    if manual:
+        videos = []
+        for value in manual:
+            item = {'url': value} if isinstance(value, str) else value
+            videos.append({'id': source_id(item['url']), 'link': item['url'],
+                           'title': item.get('title', f'Manual source: {song_title}'),
+                           'artist_verified': item.get('artist_verified', False),
+                           'recording_date': item.get('recording_date'),
+                           'selection_method': 'manual_source'})
     else:
-        results = search_youtube_live(song_title, artist, top_n)
-        
-    if not results:
+        videos = search_youtube_live(song_title, artist, top_n)
+    videos = list({v['link']: v for v in videos}.values())
+    if not videos:
         return None
-        
-    version_metadata = []
-    
-    # Step 2: Download & Extract (Parallelized)
-    with concurrent.futures.ThreadPoolExecutor(max_workers=max(len(results), 1)) as executor:
-        future_to_video = {executor.submit(process_single_version, v, song_title, temp_dir): v for v in results}
-        
-        for future in concurrent.futures.as_completed(future_to_video):
+    versions = []
+    with ThreadPoolExecutor(max_workers=min(3, len(videos))) as pool:
+        # map preserves input order regardless of worker completion order.
+        futures = [pool.submit(process_single_version, v, song_title, temp_dir) for v in videos]
+        for future in futures:
             try:
                 result = future.result()
                 if result:
-                    version_metadata.append(result)
-            except Exception as e:
-                logging.error(f"  Version processing error: {e}")
-            
-    # Step 3: Average and Save
-    if version_metadata:
-        song_feature_vectors = [v['features'] for v in version_metadata]
-        averaged_features = average_features(song_feature_vectors)
-        
-        # Step 4: QA Check for Outliers
-        outlier_reasons = check_for_outliers(version_metadata)
-        
-        final_data = {
-            'song_title': song_title,
-            'artist': artist,
-            'num_versions_processed': len(version_metadata),
-            'average_features': averaged_features,
-            'outlier_flag': outlier_reasons is not None,
-            'outlier_reasons': outlier_reasons,
-            'raw_versions': version_metadata
-        }
-        
-        if outlier_reasons:
-            log_outlier(song_title, outlier_reasons, version_metadata, output_dir)
-        
-        with open(output_path, 'w') as f:
-            json.dump(final_data, f, indent=4)
-            
-        return final_data
-    else:
+                    versions.append(result)
+            except Exception:
+                logger.exception('Recording extraction failed for %s', song_title)
+    if not versions:
         return None
+    versions.sort(key=lambda v: v['source_url'])
+    outliers = check_for_outliers(versions)
+    data = {'song_title': song_title, 'artist': artist, 'num_versions_processed': len(versions),
+            'average_features': average_features([v['features'] for v in versions]),
+            'raw_versions': versions, 'outlier_flag': bool(outliers), 'outlier_reasons': outliers,
+            'provenance': {'status': 'unverified', 'reason': 'A named reviewer must confirm artist and recording date before research use'}}
+    write_json(Path(output_dir) / get_output_filename(song_title), data, pretty=True)
+    return data
+
 
 def main():
-    """Main entry point with clean TUI via tqdm."""
-    parser = argparse.ArgumentParser(description="Run the mood extraction pipeline.")
-    parser.add_argument("--limit", type=int, default=3, help="Max NEW songs to process.")
-    parser.add_argument("--artist", type=str, default="Grateful Dead", help="Artist to search.")
-    parser.add_argument("--verbose", action="store_true", help="Show all logs.")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--db', type=Path, default=SOURCE_DB)
+    parser.add_argument('--output-dir', type=Path, default=ROOT / 'data/processed_v2')
+    parser.add_argument('--overrides', type=Path, default=ROOT / 'data/manual_overrides.json')
+    parser.add_argument('--limit', type=int, default=3, help='Maximum songs; 0 means all')
+    parser.add_argument('--artist', default='Grateful Dead')
+    parser.add_argument('--refresh', action='store_true')
     args = parser.parse_args()
+    if args.limit < 0:
+        parser.error('Limit must be nonnegative')
+    logging.basicConfig(level=logging.INFO)
+    overrides = load_overrides(args.overrides)
+    songs = pending_songs(get_all_songs(args.db), args.output_dir, overrides, args.refresh)
+    if args.limit:
+        songs = songs[:args.limit]
+    outcomes = []
+    for song in songs:
+        try:
+            result = process_song_pipeline(song, args.artist, output_dir=args.output_dir, overrides=overrides, refresh=args.refresh)
+            status = 'processed' if isinstance(result, dict) else result or 'failed'
+        except Exception:
+            logger.exception('Song failed: %s', song)
+            status = 'failed'
+        outcomes.append({'song_title': song, 'status': status})
+        write_json(args.output_dir / 'run_status.json', outcomes, pretty=True)
+    print(f'Processed {sum(o["status"] == "processed" for o in outcomes)} of {len(songs)} selected songs')
 
-    # Setup Tqdm Logging
-    log_level = logging.INFO
-    root_logger = logging.getLogger()
-    for h in root_logger.handlers[:]:
-        root_logger.removeHandler(h)
-    
-    tqdm_handler = TqdmLoggingHandler()
-    tqdm_handler.setFormatter(logging.Formatter('%(asctime)s - %(levelname)s - %(message)s'))
-    root_logger.addHandler(tqdm_handler)
-    root_logger.setLevel(log_level)
 
-    songs = list(dict.fromkeys(get_all_songs())) # Unique titles
-    total_songs = len(songs)
-    
-    output_dir = "data/processed"
-    os.makedirs(output_dir, exist_ok=True)
-    already_processed_files = {f for f in os.listdir(output_dir) if f.endswith('_features.json')}
-    already_processed_count = len(already_processed_files)
-    
-    # Filter songs to only those not yet processed using the same logic as the pipeline
-    songs_to_process = [s for s in songs if get_output_filename(s) not in already_processed_files]
-    
-    print(f"\n🚀 Mood Extraction Pipeline (Optimized)")
-    print(f"📊 Total Catalog: {total_songs} | ✅ Done: {already_processed_count} | ⏳ Remaining: {len(songs_to_process)}")
-    
-    if args.limit > 0:
-        songs_to_process = songs_to_process[:args.limit]
-        print(f"🎯 Target for this run: {len(songs_to_process)} songs\n")
-    else:
-        print(f"🎯 Target for this run: ALL {len(songs_to_process)} remaining songs\n")
-
-    processed_count = 0
-    start_time_run = time.time()
-    
-    # Use a single robust progress bar
-    with tqdm(total=len(songs_to_process), desc="Catalog Progress", unit="song", dynamic_ncols=True) as pbar:
-        for song in songs_to_process:
-            pbar.set_description(f"Working: {song[:25]}...")
-            song_start_time = time.time()
-            try:
-                result = process_song_pipeline(song, artist=args.artist)
-                
-                if result and result != "SKIPPED":
-                    processed_count += 1
-                    song_duration = time.time() - song_start_time
-                    
-                    # Update overall progress
-                    elapsed_run = time.time() - start_time_run
-                    avg_per_song = elapsed_run / processed_count
-                    pbar.set_postfix({"last_song": f"{song_duration:.1f}s", "avg": f"{avg_per_song:.1f}s"})
-                
-                pbar.update(1)
-                    
-            except Exception as e:
-                logging.error(f"Error processing '{song}': {e}")
-                pbar.update(1)
-            
-            # Short pause to prevent display flooding
-            time.sleep(0.1)
-            
-    total_duration = str(timedelta(seconds=int(time.time() - start_time_run)))
-    print(f"\n✅ Pipeline run complete!")
-    print(f"📦 New songs added: {processed_count}")
-    print(f"⏱ Total time: {total_duration}\n")
-
-if __name__ == "__main__":
+if __name__ == '__main__':
     main()

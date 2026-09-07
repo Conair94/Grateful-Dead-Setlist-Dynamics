@@ -1,4 +1,4 @@
-// Show Explorer: setlist browser + mood arc visualization
+// Show Explorer: setlist browser + catalog descriptor visualization
 // Data: data/shows.json produced by Processing/export_show_data.py
 
 let DATA = null;            // { features, songs, shows }
@@ -7,14 +7,20 @@ let currentShowIdx = null;
 let compareShowIdx = null;
 
 const FEATURE_STYLE = {
-    energy:       { color: "#e74c3c", label: "Energy (loudness)",   unit: "LUFS", on: true },
+    loudness:     { color: "#e74c3c", label: "Loudness",   unit: "LUFS", on: true },
     tempo:        { color: "#4da6ff", label: "Tempo",               unit: "BPM",  on: true },
     danceability: { color: "#2ecc71", label: "Danceability",        unit: "",     on: false },
     brightness:   { color: "#f1c40f", label: "Brightness (timbre)", unit: "Hz",   on: false },
     dynamics:     { color: "#9b59b6", label: "Dynamic range",       unit: "LU",   on: false },
 };
 
-const SET_LABELS = { set1: "Set 1", set2: "Set 2", epilogue: "Encore" };
+const SET_LABELS = { set1: "Set 1", set2: "Set 2", set3: "Set 3", set4: "Set 4", epilogue: "Encore (sourced)" };
+let allowUnverified = false;
+const statusEl = document.getElementById('data-status');
+document.getElementById('allow-unverified').addEventListener('change', (event) => {
+    allowUnverified = event.target.checked;
+    renderAll();
+});
 
 // ---------- Boilerplate: theme + mobile sidebar ----------
 document.getElementById('theme-toggle').addEventListener('click', () => {
@@ -33,7 +39,8 @@ const mobileClose = document.getElementById('sidebar-close');
 if (mobileClose) mobileClose.addEventListener('click', () => sidebar.classList.remove('show'));
 
 // ---------- Data loading ----------
-d3.json("data/shows.json").then(data => {
+SetlistView.loadDataset("data/shows.json").then(data => {
+    if (!data.shows?.length || !Array.isArray(data.songs)) throw new Error('Invalid show dataset');
     DATA = data;
     data.shows.forEach((s, i) => {
         const year = s.date.substring(0, 4);
@@ -47,18 +54,21 @@ d3.json("data/shows.json").then(data => {
 
     applyHashSelection();
     window.addEventListener('hashchange', applyHashSelection);
+    statusEl.textContent = `${data.manifest.shows} source shows · ${data.manifest.populated_shows} with rows · ${data.manifest.shows - data.manifest.populated_shows} without rows. Nonempty does not establish completeness.`;
+}).catch(error => {
+    statusEl.textContent = `Unable to load show data: ${error.message}. Reload to retry.`;
+    document.getElementById('show-title').textContent = 'Show data unavailable';
 });
 
-// Deep link support: #YYYY-MM-DD or #YYYY-MM-DD|YYYY-MM-DD
+// Stable event IDs; legacy date links remain supported and select the first match.
 function applyHashSelection() {
-    const hash = decodeURIComponent(window.location.hash.replace('#', ''));
-    const [d1, d2] = hash.split('|');
-    let initial = d1 ? DATA.shows.findIndex(s => s.date === d1) : -1;
+    const [d1, d2] = SetlistView.parseHash(window.location.hash);
+    let initial = SetlistView.resolveShow(d1, DATA.shows);
     if (initial === -1) initial = DATA.shows.findIndex(s => s.date === '1977-05-08');
     if (initial === -1) initial = 0;
     compareShowIdx = null;
     if (d2) {
-        const cmp = DATA.shows.findIndex(s => s.date === d2);
+        const cmp = SetlistView.resolveShow(d2, DATA.shows);
         if (cmp !== -1) compareShowIdx = cmp;
     }
     selectShow(initial);
@@ -106,7 +116,7 @@ function populateShowSelect(selectEl, year, isCompare = false) {
         const s = DATA.shows[i];
         const opt = document.createElement('option');
         opt.value = i;
-        opt.innerText = `${s.date} — ${s.venue}${s.city ? ', ' + s.city : ''}`;
+        opt.innerText = `${s.date} — ${s.venue}${s.city ? ', ' + s.city : ''} [${s.id.slice(0, 8)}]${s.sets.length ? '' : ' · no setlist rows'}`;
         selectEl.appendChild(opt);
     });
     if (!selectEl.dataset.bound) {
@@ -128,10 +138,10 @@ document.getElementById('btn-prev-show').addEventListener('click', () => {
     if (currentShowIdx > 0) selectShow(currentShowIdx - 1);
 });
 document.getElementById('btn-next-show').addEventListener('click', () => {
-    if (currentShowIdx < DATA.shows.length - 1) selectShow(currentShowIdx + 1);
+    if (DATA && currentShowIdx !== null && currentShowIdx < DATA.shows.length - 1) selectShow(currentShowIdx + 1);
 });
 document.getElementById('btn-random-show').addEventListener('click', () => {
-    selectShow(Math.floor(Math.random() * DATA.shows.length));
+    if (DATA) selectShow(Math.floor(Math.random() * DATA.shows.length));
 });
 document.getElementById('btn-clear-compare').addEventListener('click', () => {
     compareShowIdx = null;
@@ -144,6 +154,7 @@ document.getElementById('btn-download-csv').addEventListener('click', downloadCs
 window.addEventListener('resize', () => renderChart());
 
 function selectShow(idx) {
+    if (!DATA || !Number.isInteger(idx) || idx < 0 || idx >= DATA.shows.length) return;
     currentShowIdx = idx;
     const show = DATA.shows[idx];
     const year = show.date.substring(0, 4);
@@ -159,18 +170,20 @@ function selectShow(idx) {
 
 function updateHash() {
     if (currentShowIdx === null) return;
-    let hash = DATA.shows[currentShowIdx].date;
-    if (compareShowIdx !== null) hash += '|' + DATA.shows[compareShowIdx].date;
+    let hash = DATA.shows[currentShowIdx].id;
+    if (compareShowIdx !== null) hash += '|' + DATA.shows[compareShowIdx].id;
     history.replaceState(null, '', '#' + hash);
 }
 
 // ---------- Rendering ----------
 function renderAll() {
+    if (!DATA || currentShowIdx === null) return;
     const show = DATA.shows[currentShowIdx];
     document.getElementById('show-title').innerText =
         `${formatDate(show.date)} — ${show.venue}`;
     const locBits = [show.city, show.state].filter(Boolean).join(', ');
-    let subtitle = locBits;
+    let subtitle = `${locBits} · ${show.id} · completeness: ${show.completeness}`;
+    if (show.issues.length) subtitle += ` · ${show.issues.join(', ')}`;
     if (compareShowIdx !== null) {
         const c = DATA.shows[compareShowIdx];
         subtitle += `   ·   compared with ${formatDate(c.date)} — ${c.venue} (dashed)`;
@@ -190,13 +203,15 @@ function formatDate(iso) {
 function flattenShow(show) {
     const points = [];
     show.sets.forEach((set, setIdx) => {
-        set.songs.forEach(([songIdx, segue], posInSet) => {
+        set.songs.forEach(([songIdx, segue, rowId, sourcePosition], posInSet) => {
             const song = DATA.songs[songIdx];
             points.push({
                 title: song.t,
-                raw: song.raw || null,
-                pct: song.pct || null,
-                segue: !!segue,
+                raw: (song.feature_status === 'verified' || allowUnverified) ? song.raw || null : null,
+                pct: (song.feature_status === 'verified' || allowUnverified) ? song.pct || null : null,
+                songId: song.id, rowId, sourcePosition, setId: set.id, setOrdinal: set.ordinal,
+                setRole: set.role, roleStatus: set.role_status, featureStatus: song.feature_status,
+                segue: segue == null ? null : !!segue,
                 setType: set.type,
                 setIdx: setIdx,
                 posInSet: posInSet,
@@ -223,17 +238,43 @@ function buildSetlistColumn(show, isCompare = false) {
     h.innerText = (isCompare ? '⇄ ' : '') + `${formatDate(show.date)} — ${show.venue}`;
     col.appendChild(h);
 
+    if (!show.sets.length) {
+        const missing = document.createElement('p');
+        missing.textContent = 'No setlist rows are available for this source show. This is missing information, not a zero-song concert.';
+        col.appendChild(missing);
+    }
+    if (show.issues.includes('ambiguous_order')) {
+        const warning = document.createElement('p');
+        warning.textContent = 'Conflicting source positions are displayed in row-ID order. This does not resolve the historical order; this show is excluded from graph/model sequences.';
+        col.appendChild(warning);
+    }
     show.sets.forEach(set => {
         const h4 = document.createElement('h4');
-        h4.innerText = SET_LABELS[set.type] || set.type;
+        h4.innerText = SetlistView.setLabel(set);
         col.appendChild(h4);
         const ol = document.createElement('ol');
         set.songs.forEach(([songIdx, segue]) => {
             const song = DATA.songs[songIdx];
             const li = document.createElement('li');
-            li.innerHTML = song.t +
-                (segue ? ' <span class="segue-arrow">→</span>' : '') +
-                (song.pct ? '' : ' <span class="no-features">(no audio features)</span>');
+            li.textContent = song.t + (segue ? ' →' : '') +
+                (song.feature_status === 'missing' ? ' (no descriptors)' : '');
+            if (allowUnverified && song.sources?.length) {
+                const details = document.createElement('details');
+                const summary = document.createElement('summary');
+                summary.textContent = `Recording sources · ${song.feature_status}`;
+                details.appendChild(summary);
+                song.sources.forEach(source => {
+                    const row = document.createElement('div');
+                    let safeUrl = null;
+                    try { const url = new URL(source.url); if (['https:', 'http:'].includes(url.protocol)) safeUrl = url.href; } catch { /* Preserve unlinked source titles. */ }
+                    const text = document.createElement(safeUrl ? 'a' : 'span');
+                    text.textContent = source.title || 'Unidentified recording';
+                    if (safeUrl) { text.href = safeUrl; text.target = '_blank'; text.rel = 'noopener'; }
+                    row.appendChild(text);
+                    details.appendChild(row);
+                });
+                li.appendChild(details);
+            }
             ol.appendChild(li);
         });
         col.appendChild(ol);
@@ -254,6 +295,9 @@ function renderChart() {
     svg.attr('width', W).attr('height', H).attr('viewBox', `0 0 ${W} ${H}`);
 
     const primary = flattenShow(DATA.shows[currentShowIdx]);
+    document.getElementById('feature-status').textContent = primary.some(p => p.pct)
+        ? (allowUnverified ? 'Exploratory catalog descriptors: performer/date provenance is unverified; values repeat for every occurrence of a title.' : 'Verified catalog descriptors; these do not measure this performance’s mood.')
+        : 'No verified descriptors are available for this selection. You may opt in to view the unverified historical catalog estimates.';
     const compare = compareShowIdx !== null ? flattenShow(DATA.shows[compareShowIdx]) : null;
 
     const x = d3.scaleLinear()
@@ -354,18 +398,23 @@ function renderChart() {
 function showTooltip(event, p, isCompare) {
     const tt = document.getElementById('arc-tooltip');
     const show = DATA.shows[isCompare ? compareShowIdx : currentShowIdx];
-    let html = `<div class="tt-title">${p.title}</div>`;
-    html += `<div class="tt-row"><span>${formatDate(show.date)}</span><span>${SET_LABELS[p.setType] || p.setType}, #${p.posInSet + 1}</span></div>`;
+    tt.replaceChildren();
+    const title = document.createElement('div');
+    title.className = 'tt-title';
+    title.textContent = p.title;
+    tt.appendChild(title);
+    const description = document.createElement('div');
+    description.textContent = `${show.date} · Set ${p.setOrdinal}, source position ${p.sourcePosition} · ${p.featureStatus}`;
+    tt.appendChild(description);
     if (p.raw) {
         DATA.features.forEach(feat => {
             if (!(feat in p.raw)) return;
-            const style = FEATURE_STYLE[feat];
-            const pctVal = p.pct && feat in p.pct ? ` (${Math.round(p.pct[feat] * 100)}%)` : '';
-            html += `<div class="tt-row"><span style="color:${style.color}">${style.label}</span>` +
-                `<span>${p.raw[feat]}${style.unit ? ' ' + style.unit : ''}${pctVal}</span></div>`;
+            const row = document.createElement('div');
+            row.className = 'tt-row';
+            row.textContent = `${FEATURE_STYLE[feat].label}: ${p.raw[feat]} ${FEATURE_STYLE[feat].unit}`;
+            tt.appendChild(row);
         });
     }
-    tt.innerHTML = html;
     tt.classList.remove('hidden');
     const rect = document.getElementById('arc-chart-container').getBoundingClientRect();
     let left = event.clientX - rect.left + 14;
@@ -380,36 +429,30 @@ function hideTooltip() {
 
 // ---------- CSV export ----------
 function downloadCsv() {
-    const shows = [currentShowIdx];
-    if (compareShowIdx !== null) shows.push(compareShowIdx);
-
-    const cols = ['date', 'venue', 'set', 'position', 'song', 'segue'];
-    DATA.features.forEach(f => cols.push(`${f}_raw`, `${f}_pctile`));
-    const rows = [cols.join(',')];
-
-    shows.forEach(idx => {
+    if (!DATA || currentShowIdx === null) return;
+    const indices = [currentShowIdx];
+    if (compareShowIdx !== null) indices.push(compareShowIdx);
+    const columns = ['show_id', 'date', 'venue', 'completeness', 'issues', 'set_id', 'set_ordinal',
+        'set_role', 'role_status', 'source_row_id', 'source_position', 'song_id', 'song', 'segue', 'feature_status'];
+    DATA.features.forEach(f => columns.push(`${f}_raw`, `${f}_pctile`));
+    const rows = [columns];
+    indices.forEach(idx => {
         const show = DATA.shows[idx];
-        flattenShow(show).forEach(p => {
-            const row = [
-                show.date,
-                `"${show.venue.replace(/"/g, '""')}"`,
-                SET_LABELS[p.setType] || p.setType,
-                p.posInSet + 1,
-                `"${p.title.replace(/"/g, '""')}"`,
-                p.segue ? 1 : 0,
-            ];
-            DATA.features.forEach(f => {
-                row.push(p.raw && f in p.raw ? p.raw[f] : '');
-                row.push(p.pct && f in p.pct ? p.pct[f] : '');
-            });
-            rows.push(row.join(','));
+        const points = flattenShow(show);
+        if (!points.length) rows.push([show.id, show.date, show.venue, show.completeness, show.issues.join(';')]);
+        points.forEach(p => {
+            const row = [show.id, show.date, show.venue, show.completeness, show.issues.join(';'),
+                p.setId, p.setOrdinal, p.setRole, p.roleStatus, p.rowId, p.sourcePosition,
+                p.songId, p.title, p.segue == null ? '' : Number(p.segue), p.featureStatus];
+            DATA.features.forEach(f => row.push(p.raw?.[f] ?? '', p.pct?.[f] ?? ''));
+            rows.push(row);
         });
     });
-
-    const blob = new Blob([rows.join('\n')], { type: 'text/csv' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `gd_show_${DATA.shows[currentShowIdx].date}.csv`;
-    a.click();
-    URL.revokeObjectURL(a.href);
+    const csv = rows.map(row => columns.map((_, i) => SetlistView.csvCell(row[i])).join(',')).join('\r\n');
+    const url = URL.createObjectURL(new Blob([csv], {type: 'text/csv;charset=utf-8;'}));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `setlists-${DATA.shows[currentShowIdx].id}.csv`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

@@ -1,5 +1,7 @@
 # Implementation Plan: Era Transition Verification
 
+> **Historical design note (superseded 2026-09-07).** Implementation checkmarks and scientific claims below describe earlier work, not validated current conclusions. Use the [current research directions](../RESEARCH_AVENUES.md), [repository audit](../REPOSITORY_AUDIT.md), and [dataset card](../DATASET_CARD.md) for active scope, evidence, and limitations.
+
 ## Phase 1: Metric Selection
 - [ ] Define "Structural Change" metric (JS-Divergence on transition matrices).
 - [ ] Define "Sonic Change" metric (Cosine similarity on era mood centroids).

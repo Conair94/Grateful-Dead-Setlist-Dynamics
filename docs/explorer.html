@@ -6,7 +6,8 @@
     <title>Grateful Dead Show Explorer</title>
     <link rel="stylesheet" href="style.css">
     <link rel="stylesheet" href="explorer.css">
-    <script src="https://d3js.org/d3.v7.min.js"></script>
+    <script src="vendor/d3-7.9.0.min.js"></script>
+    <script src="view-utils.js"></script>
 </head>
 <body class="light-mode">
     <button id="mobile-menu-toggle" aria-label="Open Menu">☰</button>
@@ -26,8 +27,8 @@
         <details class="ui-section">
             <summary>ℹ️ About This Page</summary>
             <div class="section-content" style="font-size: 0.85rem; line-height: 1.4;">
-                <p style="margin-top: 0;">Browse any of the 1,968 Grateful Dead shows with known setlists (1965–1995) and view the show's <strong>mood arc</strong> — the trajectory of energy, tempo, danceability, brightness, and dynamic range across the setlist.</p>
-                <p>Audio features were extracted with Essentia from live recordings, era-normalized to remove recording-quality bias, and plotted as <strong>catalog percentiles</strong>: 0.9 means the song is in the top 10% of the catalog for that feature.</p>
+                <p>Explore source show records, including those without setlist rows. Set labels retain source ordinals; unknown roles are marked explicitly.</p>
+                <p>Optional catalog descriptors summarize recordings associated with each title. Their provenance is unverified and sometimes names another performer. They are not measurements of this night's mood or a validated correction for recording quality.</p>
                 <p style="margin-bottom: 0;">Use <strong>Compare</strong> to overlay a second show (dashed lines), and <strong>Download CSV</strong> to take the data with you.</p>
             </div>
         </details>
@@ -52,8 +53,9 @@
         </details>
 
         <details open class="ui-section">
-            <summary>Mood Arc Options</summary>
+            <summary>Catalog Descriptor Options</summary>
             <div class="section-content">
+                <label><input type="checkbox" id="allow-unverified"> Show unverified catalog estimates</label>
                 <div class="control-group" id="feature-toggles"></div>
                 <hr style="border-color: var(--border-color); width: 100%; margin: 5px 0;">
                 <div class="control-group">
@@ -69,7 +71,7 @@
             <summary>Researcher Tools</summary>
             <div class="section-content">
                 <button id="btn-download-csv">⬇ Download Show CSV</button>
-                <p style="font-size: 0.8rem; margin: 4px 0 0 0;">Per-song rows with set, position, segue flag, raw audio features, and catalog percentiles. Full datasets are in the <a href="https://github.com/conairlockhart/Grateful-Dead-Setlist-Dynamics" target="_blank" style="color: var(--accent-color);">GitHub repo</a> under <code>data/refined/</code>.</p>
+                <p style="font-size: 0.8rem; margin: 4px 0 0 0;">CSV includes source IDs, completeness, uncertain order/roles, and only the descriptor values you have chosen to display. Full datasets are in the <a href="https://github.com/Conair94/Grateful-Dead-Setlist-Dynamics" target="_blank" style="color: var(--accent-color);">GitHub repo</a> under <code>data/refined/</code>.</p>
             </div>
         </details>
     </div>
@@ -79,6 +81,8 @@
         <div id="show-header">
             <h1 id="show-title">Loading…</h1>
             <p id="show-subtitle"></p>
+            <p id="data-status" role="status">Loading source coverage…</p>
+            <p id="feature-status" role="status"></p>
         </div>
         <div id="arc-chart-container">
             <svg id="arc-chart"></svg>

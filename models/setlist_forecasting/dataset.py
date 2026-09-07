@@ -1,184 +1,151 @@
-"""Build next-song-prediction sequences from the setlist database.
-
-Each show becomes one token sequence:
-
-    <ERA_1975-1979> START song song ... SET_BREAK song ... ENCORE_BREAK song END
-
-The leading era token conditions generation on a period of the band's
-history ("write me a 1977 setlist"), and the structural tokens let a model
-learn set boundaries the same way the transition graph does.
-
-Vocabulary layout: PAD=0, then structural tokens, then era tokens, then
-song titles (sorted). Song-level audio features (era-normalized z-scores
-from data/refined/) are exposed as a (vocab_size, n_features) matrix for
-feature-augmented embeddings; rows for non-song tokens and songs without
-audio features are zero.
-"""
-import glob
-import json
-import os
-import random
-import sqlite3
+"""Source-linked, date-grouped sequences with training-only vocabulary and transforms."""
 from collections import defaultdict
 from dataclasses import dataclass, field
+import random
+from pathlib import Path
 
-PAD = "<PAD>"
-START = "<START>"
-SET_BREAK = "<SET_BREAK>"
-ENCORE_BREAK = "<ENCORE_BREAK>"
-END = "<END>"
+from pipeline.provenance import feature_status, load_feature_catalog
+from setlist.corpus import classify_sets, read_dataset
+from setlist.io import ROOT, SOURCE_DB, sha256
+
+PAD, START, SET_BREAK, ENCORE_BREAK, END, UNKNOWN = (
+    '<PAD>', '<START>', '<SET_BREAK>', '<ENCORE_BREAK>', '<END>', '<NEW_SONG>')
 STRUCTURAL = [PAD, START, SET_BREAK, ENCORE_BREAK, END]
-
-ERA_BUCKETS = ["1965-1969", "1970-1974", "1975-1979",
-               "1980-1984", "1985-1989", "1990-1995"]
+ERA_BUCKETS = ['1965-1969', '1970-1974', '1975-1979', '1980-1984', '1985-1989', '1990-1995']
 
 
 def era_bucket(year):
-    if year < 1970: return "1965-1969"
-    if year < 1975: return "1970-1974"
-    if year < 1980: return "1975-1979"
-    if year < 1985: return "1980-1984"
-    if year < 1990: return "1985-1989"
-    return "1990-1995"
+    return ERA_BUCKETS[min(5, max(0, (year - 1965) // 5))]
 
 
 def era_token(bucket):
-    return f"<ERA_{bucket}>"
+    return f'<ERA_{bucket}>'
 
 
-def classify_sets(set_lens):
-    """Same heuristic as Processing/export_graph_data.py."""
-    types = []
-    for i, n in enumerate(set_lens):
-        is_last = (i == len(set_lens) - 1)
-        if i == 0:
-            types.append("set1")
-        elif (is_last and n <= 2) or i >= 2:
-            types.append("epilogue")
-        else:
-            types.append("set2")
-    return types
+def split_shows(shows, mode='temporal', seed=42, train=.8, val=.1):
+    """Keep same-date events together; ratios apply to date groups, not prefixes."""
+    if mode not in ('random', 'temporal') or not 0 < train < 1 or not 0 < val < 1 - train:
+        raise ValueError('Invalid split mode or fractions')
+    groups = defaultdict(list)
+    for show in sorted(shows, key=lambda s: (s['date'], s.get('show_id', ''))):
+        groups[show['date']].append(show)
+    dates = sorted(groups)
+    if len(dates) < 3:
+        raise ValueError('At least three distinct dates are required for train/validation/test')
+    if mode == 'random':
+        random.Random(seed).shuffle(dates)
+    n_train = min(len(dates) - 2, max(1, int(len(dates) * train)))
+    n_val = min(len(dates) - n_train - 1, max(1, int(len(dates) * val)))
+    return tuple([show for day in subset for show in groups[day]] for subset in
+                 [dates[:n_train], dates[n_train:n_train + n_val], dates[n_train + n_val:]])
 
 
 @dataclass
 class SetlistCorpus:
-    vocab: list                      # idx -> token string
+    vocab: list
     token_to_id: dict
-    shows: list                      # list of dicts {date, tokens(list[int])}
+    shows: list
     n_songs: int
+    titles: dict
+    splits: dict
+    manifest: dict
     feature_names: list = field(default_factory=list)
-    features: "object" = None        # numpy (V, F) matrix or None
+    features: object = None
+    feature_manifest: dict = field(default_factory=dict)
 
     @property
     def vocab_size(self):
         return len(self.vocab)
 
+    @property
+    def first_song_id(self):
+        # The explicit unknown/new-song class is included in song-target metrics.
+        return self.token_to_id[UNKNOWN]
+
+    @property
+    def output_ids(self):
+        return [self.token_to_id[t] for t in [SET_BREAK, ENCORE_BREAK, END, UNKNOWN]] + list(range(self.first_song_id + 1, self.vocab_size))
+
     def decode(self, ids):
-        return [self.vocab[i] for i in ids]
+        return [self.titles.get(self.vocab[i], self.vocab[i]) for i in ids]
 
 
-def load_corpus(db_path="data/raw/grateful_dead.db",
-                refined_dir="data/refined",
-                with_features=True):
-    conn = sqlite3.connect(db_path)
-    conn.row_factory = sqlite3.Row
-    cur = conn.cursor()
-
-    cur.execute("SELECT song_id, title FROM songs")
-    id_to_title = {r["song_id"]: r["title"] for r in cur.fetchall()}
-    song_titles = sorted(set(id_to_title.values()))
-
-    vocab = (STRUCTURAL
-             + [era_token(b) for b in ERA_BUCKETS]
-             + song_titles)
-    token_to_id = {t: i for i, t in enumerate(vocab)}
-
-    cur.execute("SELECT show_id, show_date FROM shows ORDER BY show_date")
-    show_rows = cur.fetchall()
-
-    shows = []
-    for show in show_rows:
-        cur.execute("""
-            SELECT song_id, set_sequence, song_sequence
-            FROM show_songs WHERE show_id = ?
-            ORDER BY set_sequence ASC, song_sequence ASC
-        """, (show["show_id"],))
-        rows = cur.fetchall()
-        if not rows:
+def load_corpus(db_path=SOURCE_DB, refined_dir=ROOT / 'data/refined', with_features=False,
+                split='temporal', seed=42, vocabulary='training'):
+    if vocabulary not in ('training', 'catalog'):
+        raise ValueError('Vocabulary policy must be training or catalog')
+    if vocabulary == 'catalog' and split == 'temporal':
+        raise ValueError('Full-catalog vocabulary is only available for retrospective random splitting')
+    data = read_dataset(db_path)
+    raw_shows = []
+    for show in data['shows']:
+        if not show['sequence_eligible']:
             continue
-
-        sets = defaultdict(list)
-        for r in rows:
-            sets[r["set_sequence"]].append(r)
-        set_keys = sorted(sets.keys())
-        set_types = classify_sets([len(sets[k]) for k in set_keys])
-
-        date = (show["show_date"] or "1970-01-01").split("T")[0]
-        bucket = era_bucket(int(date[:4]))
-
-        tokens = [token_to_id[era_token(bucket)], token_to_id[START]]
-        for i, k in enumerate(set_keys):
-            if i > 0:
-                brk = ENCORE_BREAK if set_types[i] == "epilogue" else SET_BREAK
-                tokens.append(token_to_id[brk])
-            for r in sets[k]:
-                tokens.append(token_to_id[id_to_title[r["song_id"]]])
-        tokens.append(token_to_id[END])
-
-        shows.append({"date": date, "tokens": tokens})
-    conn.close()
-
-    corpus = SetlistCorpus(
-        vocab=vocab,
-        token_to_id=token_to_id,
-        shows=shows,
-        n_songs=len(song_titles),
-    )
-
+        bucket = era_bucket(int(show['date'][:4]))
+        tokens = [era_token(bucket), START]
+        for i, group in enumerate(show['sets']):
+            if i:
+                tokens.append(ENCORE_BREAK if group['role'] == 'encore' else SET_BREAK)
+            tokens.extend(r['song_id'] for r in group['entries'])
+        tokens.append(END)
+        raw_shows.append({'show_id': show['show_id'], 'date': show['date'], 'tokens': tokens})
+    train, val, test = split_shows(raw_shows, mode=split, seed=seed)
+    titles = {s['song_id']: s['title'] for s in data['songs']}
+    train_ids = {t for show in train for t in show['tokens'] if t in titles}
+    known = sorted(train_ids if vocabulary == 'training' else titles)
+    vocab = STRUCTURAL + [era_token(b) for b in ERA_BUCKETS] + [UNKNOWN] + known
+    token_to_id = {token: i for i, token in enumerate(vocab)}
+    splits = {}
+    for name, part in [('train', train), ('validation', val), ('test', test)]:
+        splits[name] = [{**show, 'source_tokens': show['tokens'],
+                         'tokens': [token_to_id.get(t, token_to_id[UNKNOWN]) for t in show['tokens']]}
+                        for show in part]
+    manifest = {**data['manifest'], 'split': split, 'seed': seed, 'vocabulary_policy': vocabulary,
+                'target_policy': 'next recorded token; NEW_SONG for unseen identities; no PAD/START/era outputs',
+                'split_ids': {name: [s['show_id'] for s in part] for name, part in splits.items()},
+                'split_dates': {name: {'first': min(s['date'] for s in part), 'last': max(s['date'] for s in part), 'shows': len(part)}
+                                for name, part in splits.items()},
+                'unseen_targets': {name: sum(t in titles and t not in train_ids for s in part for t in s['source_tokens'])
+                                   for name, part in splits.items()}}
+    corpus = SetlistCorpus(vocab, token_to_id, [s for part in splits.values() for s in part],
+                           len(known), titles, splits, manifest)
     if with_features:
-        _attach_features(corpus, refined_dir)
+        attach_features(corpus, refined_dir)
     return corpus
 
 
-def _attach_features(corpus, refined_dir):
+def attach_features(corpus, directory):
+    """Use reviewed, dated recordings available by the training cutoff; fit on training titles."""
     import numpy as np
-    by_title = {}
-    feature_names = None
-    for fp in glob.glob(os.path.join(refined_dir, "*.json")):
-        with open(fp) as f:
-            d = json.load(f)
-        norm = d.get("normalized_features")
-        if not norm:
+    cutoff = corpus.manifest['split_dates']['train']['last']
+    catalog = load_feature_catalog(directory)
+    records = {}
+    files = {p.name: sha256(p) for p in sorted(Path(directory).glob('*.json'))}
+    training_ids = {t for s in corpus.splits['train'] for t in s['source_tokens'] if t in corpus.titles}
+    for song_id in sorted(training_ids):
+        d = catalog.get(corpus.titles[song_id], {})
+        versions = d.get('raw_versions', [])
+        if feature_status(d) != 'verified' or any(v['recording_date'] > cutoff for v in versions):
             continue
-        if feature_names is None:
-            feature_names = sorted(norm.keys())
-        by_title[d["song_title"]] = [float(norm.get(k, 0.0)) for k in feature_names]
-
-    if feature_names is None:
-        return
-    mat = np.zeros((corpus.vocab_size, len(feature_names)), dtype="float32")
-    for title, vec in by_title.items():
-        if title in corpus.token_to_id:
-            mat[corpus.token_to_id[title]] = vec
-    corpus.feature_names = feature_names
-    corpus.features = mat
-
-
-def split_shows(shows, mode="random", seed=42, train=0.8, val=0.1):
-    """Split shows into train/val/test.
-
-    random:   shows shuffled across all eras (measures distribution modeling)
-    temporal: chronological (true forecasting: train on the past, test on
-              the future -- harder because the band's style drifts)
-    """
-    shows = sorted(shows, key=lambda s: s["date"])
-    if mode == "random":
-        rng = random.Random(seed)
-        shows = shows[:]
-        rng.shuffle(shows)
-    n = len(shows)
-    n_train = int(n * train)
-    n_val = int(n * val)
-    return (shows[:n_train],
-            shows[n_train:n_train + n_val],
-            shows[n_train + n_val:])
+        # Recompute from verified versions instead of reusing whole-catalog normalization.
+        keys = sorted(set.intersection(*(set(v.get('features', {})) for v in versions)))
+        raw = {k: float(np.mean([v['features'][k] for v in versions])) for k in keys
+               if all(isinstance(v['features'][k], (int, float)) and np.isfinite(v['features'][k]) for v in versions)}
+        if raw:
+            records[song_id] = raw
+    if not records:
+        raise ValueError('No reviewed, dated audio features meet the training cutoff; use the default symbolic model')
+    names = sorted(set.intersection(*(set(r) for r in records.values())))
+    if not names:
+        raise ValueError('Verified features have no common numeric descriptors')
+    raw = np.array([[records[s][k] for k in names] for s in sorted(records)], dtype=np.float64)
+    mean, std = raw.mean(axis=0), raw.std(axis=0)
+    std = np.where(std > 1e-8, std, 1.)
+    matrix = np.zeros((corpus.vocab_size, len(names) + 1), dtype=np.float32)
+    for song_id, row in zip(sorted(records), raw):
+        matrix[corpus.token_to_id[song_id], :-1] = (row - mean) / std
+        matrix[corpus.token_to_id[song_id], -1] = 1.
+    corpus.features = matrix
+    corpus.feature_names = names + ['feature_available']
+    corpus.feature_manifest = {'files_sha256': files, 'cutoff': cutoff, 'fit_song_ids': sorted(records),
+                              'mean': mean.tolist(), 'std': std.tolist(), 'feature_names': corpus.feature_names}

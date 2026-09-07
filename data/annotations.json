@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "shows": {
+    "3886770d-b630-406c-ba86-b8d92135bbe2": {
+      "status": "unresolved",
+      "reason": "1986-04-13 set 1 position 6 contains Peggy O and Supplication Jam. Original rows retained; display row-ID ordering is not adjudication.",
+      "source_row_ids": [24860, 24861],
+      "recorded_on": "2026-09-07"
+    }
+  },
+  "sets": {}
+}

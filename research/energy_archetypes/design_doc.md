@@ -1,5 +1,7 @@
 # Design Doc: Energy Arc Archetype Research
 
+> **Historical design note (superseded 2026-09-07).** Implementation checkmarks and scientific claims below describe earlier work, not validated current conclusions. Use the [current research directions](../RESEARCH_AVENUES.md), [repository audit](../REPOSITORY_AUDIT.md), and [dataset card](../DATASET_CARD.md) for active scope, evidence, and limitations.
+
 ## 1. Requirements
 *   **Goal:** Identify repeating structural "shapes" in Grateful Dead shows (e.g., "The Slow Burn," "The Double Peak").
 *   **Methodology:** 

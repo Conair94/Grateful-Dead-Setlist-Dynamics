@@ -1,5 +1,7 @@
 # Design Doc: Mood Arc Visualization
 
+> **Historical design note (superseded 2026-09-07).** Implementation checkmarks and scientific claims below describe earlier work, not validated current conclusions. Use the [current research directions](../RESEARCH_AVENUES.md), [repository audit](../REPOSITORY_AUDIT.md), and [dataset card](../DATASET_CARD.md) for active scope, evidence, and limitations.
+
 ## 1. Requirements
 *   **Goal:** Provide an interactive "Energy Curve" for any selected Grateful Dead concert.
 *   **Target Dimensions:**

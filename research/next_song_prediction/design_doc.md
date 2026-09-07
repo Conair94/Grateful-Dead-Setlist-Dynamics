@@ -1,5 +1,7 @@
 # Design Doc: Next-Song Prediction (Setlist Forecasting)
 
+> **Historical design note (superseded 2026-09-07).** Implementation checkmarks and scientific claims below describe earlier work, not validated current conclusions. Use the [current research directions](../RESEARCH_AVENUES.md), [repository audit](../REPOSITORY_AUDIT.md), and [dataset card](../DATASET_CARD.md) for active scope, evidence, and limitations.
+
 ## 1. Requirements
 *   **Goal:** Predict the next song in a setlist given the songs already played,
     using a standard autoregressive forecasting framing. This operationalizes the
