@@ -32,7 +32,8 @@ Detailed mapping of audit findings to changes and remaining limits: [implementat
 | Automated verification | 25 Python and 5 JavaScript tests; syntax, local links, gzip parity and export-contract checks |
 | Runtime verification | Full-corpus count comparison, one-epoch transformer smoke run and checkpoint reload checks |
 | Browser checks | Graph/all-time rendering, descriptor opt-in, missing records and same-day event link/reload |
-| Environment | Fresh core installation passed; existing macOS model environment recorded; full audio installation not tested |
+| Environment | Fresh core installation and clean Linux model CI on Python 3.11/3.13 passed; macOS model environment recorded; full audio installation not tested |
+| Publication | Implementation commit `fe11699` pushed to `main`; repository CI and GitHub Pages deployment passed |
 
 ## Remaining work requiring evidence or a project decision
 

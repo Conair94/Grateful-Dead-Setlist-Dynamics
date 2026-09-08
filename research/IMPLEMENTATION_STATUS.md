@@ -15,13 +15,14 @@
 | P2-2: run/override reproducibility | Seeded minibatch RNG, unique run directories, exact input/code/split manifests, full inference checkpoint configuration, override-before-skip and isolated cleanup | Exact cross-device numerical determinism and optimizer-resume support are not claimed |
 | P2-3: public UI | Safe text rendering, visible coverage/errors, event links, source inspection, opt-in descriptors, pinned local D3 | Further product design is flexible |
 | P2-4: performance | One ordered bulk source read, ordered working-copy index, linear neighbor initialization, frame-coalesced graph updates and gzip delivery | Wider device/tour-scale profiling is optional follow-up |
-| P2-5: maintenance | Package extras, observed platform constraints, fresh core install, regression suite, CI and contribution guide; tracked bytecode removed | Audio installation and full clean model-stack installation were not tested |
+| P2-5: maintenance | Package extras, observed platform constraints, fresh core install, regression suite, CI and contribution guide; tracked bytecode removed | Full audio installation remains untested; clean Linux model installations passed in CI |
 
 ## Validation evidence
 
 - **25 Python regression tests** passed, including transactional refresh, failed/empty response preservation, source protection, collision handling, same-day identity, backup/restore, causal attention, legal outputs, deterministic seeded training and checkpoint reload.
 - **5 JavaScript tests** cover event links, role labels, CSV escaping, linear neighbor equivalence, and compressed-data fallback/errors. Application JavaScript syntax checks pass.
 - Fresh Python 3.13 core installation succeeded in an isolated virtual environment. Full model tests ran in the existing macOS arm64 environment; model versions are recorded under `requirements/`.
+- [GitHub CI for implementation commit `fe11699`](https://github.com/Conair94/Grateful-Dead-Setlist-Dynamics/actions/runs/34171853494) passed clean Linux model installations and the full checks on Python **3.11 and 3.13**. The [GitHub Pages deployment](https://github.com/Conair94/Grateful-Dead-Setlist-Dynamics/actions/runs/34171852479) also completed successfully.
 - Corrected count baselines ran on the full source corpus. The split contains **1,577 training, 194 validation and 196 test shows**, with **610 unseen-identity targets** among 3,520 test song targets. These counts differ intentionally from the old split.
 - A **one-epoch full-corpus transformer smoke run** completed with finite loss/metrics and saved the run artifacts. This checks execution, not convergence or publishability.
 - Browser checks verified graph loading/all-time rendering, missing-show display, descriptor opt-in, and a second same-day show's ID surviving reload, with no observed console errors on those paths.
