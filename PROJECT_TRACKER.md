@@ -1,8 +1,8 @@
 # Grateful Dead Setlist Dynamics: project tracker
 
-**Updated 2026-09-07. Current phase: engineering refresh implemented; research brainstorming deferred.**
+**Updated 2026-11-18.** The [accepted SWPACA proposal](research/swpaca-setlist-generation/proposal.md) is recorded as inspiration. Corpus recovery and explanatory language-model pilots can proceed together while the [reading notes](research/swpaca-setlist-generation/reading-notes.md) grow. The [conference research workspace](research/swpaca-setlist-generation/README.md) records the first Drums → Space baseline, open questions and candidate milestones through the paper.
 
-The SQLite source corpus is the durable project asset. Runtime fixes preserve the original database and historical descriptor files. Paper topics remain open for a later brainstorming session; the existing plans are reference material, not selected specifications.
+The SQLite source corpus is the durable project asset. The homelab clone includes the tracked database and its checksum matches the September audit. Align the setup and distribution documentation with the checkout. The September paper ideas remain background for the accepted project.
 
 ## Completed work
 
@@ -40,7 +40,7 @@ Detailed mapping of audit findings to changes and remaining limits: [implementat
 1. **Historical adjudication:** resolve or preserve the 1986-04-13 conflicting position with sources. Review actual completeness and set roles; code flags uncertainty without inventing facts.
 2. **Audio provenance:** review performer identity, dates and source rights before approving existing vectors or collecting replacement recordings. No automated label can supply that evidence.
 3. **Distribution:** decide code/data licensing, dataset citation and permitted database access/release. A local verified snapshot exists; an off-machine backup and publicly distributable database release remain separate tasks.
-4. **Research selection:** brainstorm the user's additional ideas before choosing questions, models, sampling periods or paper claims. No cultural or ML pilot is scheduled or selected.
+4. **Conference starting point:** cross-check the corpus and compare the context-conditioned bigram with a 25,568-parameter transformer. Plan for live next-song odds and multi-era generation on the existing site. Revisit anomaly detection and the independent rediscovery of historically recognized eras in a later brainstorming session.
 5. **Scientific evaluation after selection:** choose stronger comparisons, rolling origins, multi-seed and tour-aware uncertainty, and any additional corpus/audio collection required by the eventual question. The fixed benchmark is an engineering foundation, not a completed paper result.
 
 The [SWPACA plan](research/SWPACA_RESEARCH_PLAN.md), [ISMIR plan](research/ISMIR_RESEARCH_PLAN.md) and [research options](research/RESEARCH_AVENUES.md) remain inputs for later discussion. Recheck venue deadlines and rules when a target is selected.

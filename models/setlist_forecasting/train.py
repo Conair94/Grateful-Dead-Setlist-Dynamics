@@ -39,7 +39,7 @@ def summarize(records, first_song_id):
     return result
 
 
-def count_records(model, shows):
+def count_records(model, shows, *, save_odds=False):
     records = []
     for show in shows:
         for i in range(2, len(show['tokens'])):
@@ -50,6 +50,8 @@ def count_records(model, shows):
                             'target': target, 'source_target': show['source_tokens'][i],
                             'nll': -math.log(max(float(probs[target]), 1e-300)),
                             'top1': bool(ranking[0] == target), 'top5': bool(target in ranking)})
+            if save_odds:
+                records[-1]['ranked'] = [(int(t), float(probs[t])) for t in ranking]
     return records
 
 
@@ -70,7 +72,7 @@ def make_batch(shows, pad_id, device, max_len=128):
 
 
 @torch.no_grad()
-def transformer_records(model, shows, device, batch_size=64):
+def transformer_records(model, shows, device, batch_size=64, *, save_odds=False):
     model.eval()
     records = []
     for start in range(0, len(shows), batch_size):
@@ -79,6 +81,8 @@ def transformer_records(model, shows, device, batch_size=64):
         logits = model(x)
         logp = torch.log_softmax(logits, -1).cpu()
         ranking = logits.topk(min(5, int(model.allowed_outputs.sum())), dim=-1).indices.cpu()
+        if save_odds:
+            top_probs = logp.gather(-1, ranking).exp()
         for b, show in enumerate(batch):
             for j in range(1, len(show['tokens']) - 1):
                 target = show['tokens'][j + 1]
@@ -87,6 +91,8 @@ def transformer_records(model, shows, device, batch_size=64):
                                 'target': target, 'source_target': show['source_tokens'][j + 1],
                                 'nll': -logp[b, j, target].item(),
                                 'top1': top[0] == target, 'top5': target in top})
+                if save_odds:
+                    records[-1]['ranked'] = list(zip(top, top_probs[b, j].tolist()))
     return records
 
 
@@ -132,6 +138,8 @@ def train_transformer(corpus, train_shows, val_shows, device, use_features=False
               'pad_id': corpus.token_to_id[PAD], 'output_ids': corpus.output_ids,
               **(model_config or {})}
     model = SetlistTransformer(**config, feature_matrix=corpus.features if use_features else None).to(device)
+    parameter_count = sum(p.numel() for p in model.parameters() if p.requires_grad)
+    print(f'{parameter_count:,} trainable parameters on {device}', flush=True)
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=.01)
     loss_fn = nn.CrossEntropyLoss(ignore_index=-100, label_smoothing=.05)
     outputs = torch.tensor(corpus.output_ids, device=device)
@@ -139,6 +147,7 @@ def train_transformer(corpus, train_shows, val_shows, device, use_features=False
     mapping[outputs] = torch.arange(len(outputs), device=device)
     best, best_state, bad, history = float('inf'), None, 0, []
     for epoch in range(epochs):
+        epoch_start = time.perf_counter()
         model.train()
         order = rng.permutation(len(train_shows))
         for i in range(0, len(order), batch_size):
@@ -155,13 +164,15 @@ def train_transformer(corpus, train_shows, val_shows, device, use_features=False
             opt.step()
         val = eval_transformer(model, val_shows, corpus.first_song_id, device)
         score = val['song']['show_mean_nll']
-        history.append({'epoch': epoch + 1, 'validation': val})
+        seconds = time.perf_counter() - epoch_start
+        history.append({'epoch': epoch + 1, 'validation': val, 'seconds': seconds})
         if score < best - 1e-4:
             best, bad = score, 0
+            model.best_epoch = epoch + 1
             best_state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
         else:
             bad += 1
-        print(f'epoch {epoch + 1}: validation show-mean song NLL {score:.4f}', flush=True)
+        print(f'epoch {epoch + 1}: validation show-mean song NLL {score:.4f} ({seconds:.2f} s)', flush=True)
         if bad >= 8:
             break
     model.load_state_dict(best_state)
@@ -172,12 +183,15 @@ def train_transformer(corpus, train_shows, val_shows, device, use_features=False
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--db', type=Path, default=SOURCE_DB)
-    parser.add_argument('--split', choices=['temporal', 'random'], default='temporal')
+    parser.add_argument('--split', choices=['temporal', 'random', 'era-stratified'], default='temporal')
+    parser.add_argument('--calendar', choices=['era', 'year'], default='era')
     parser.add_argument('--vocabulary', choices=['training', 'catalog'], default='training')
     parser.add_argument('--features', action='store_true', help='Require reviewed dated features available before the training cutoff')
     parser.add_argument('--no-features', action='store_true', help='Compatibility flag; symbolic features are already the default')
     parser.add_argument('--refined-dir', type=Path, default=ROOT / 'data/refined')
     parser.add_argument('--counts-only', action='store_true')
+    parser.add_argument('--architecture', choices=['default', 'tiny', 'medium'], default='default',
+                        help='tiny: one layer, width 32, two heads, FFN 64, context 64; medium: two layers, width 48, four heads, FFN 96, context 64')
     parser.add_argument('--epochs', type=int, default=60)
     parser.add_argument('--seed', type=int, default=42)
     parser.add_argument('--device', default=None)
@@ -192,7 +206,7 @@ def main():
     run_dir = args.run_dir or ROOT / 'models/runs' / datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')
     if run_dir.exists():
         parser.error('Use a new run directory to preserve previous experiments')
-    corpus = load_corpus(args.db, args.refined_dir, args.features, args.split, args.seed, args.vocabulary)
+    corpus = load_corpus(args.db, args.refined_dir, args.features, args.split, args.seed, args.vocabulary, args.calendar)
     run_dir.mkdir(parents=True)
     sources = [*Path(__file__).parent.glob('*.py'), *ROOT.glob('setlist/*.py'), ROOT / 'pipeline/provenance.py']
     source_hashes = {str(p.relative_to(ROOT)): sha256(p) for p in sorted(sources)}
@@ -208,21 +222,33 @@ def main():
             choices.append((score, alpha, model))
         score, alpha, models[cls.name] = min(choices, key=lambda c: c[0])
         selected[cls.name] = {'alpha': alpha, 'validation_show_mean_song_nll': score}
-    predictions = {name: count_records(model, test) for name, model in models.items()}
+    neural_settings = {}
+    predictions = {}
     start = time.perf_counter()
     if not args.counts_only:
-        model = train_transformer(corpus, train, val, device, args.features, args.epochs, seed=args.seed)
-        predictions['transformer'] = transformer_records(model, test, device)
+        config = (dict(n_layers=1, d_model=32, n_heads=2, d_ff=64, max_len=64)
+                  if args.architecture == 'tiny' else None)
+        if args.architecture == 'medium':
+            config = dict(n_layers=2, d_model=48, n_heads=4, d_ff=96, max_len=64)
+        model = train_transformer(corpus, train, val, device, args.features, args.epochs,
+                                  seed=args.seed, model_config=config)
+        neural_settings = {'config': model.config, 'best_epoch': model.best_epoch,
+                           'epochs_run': len(model.training_history),
+                           'parameters': sum(p.numel() for p in model.parameters() if p.requires_grad),
+                           'training_seconds': time.perf_counter() - start}
+        predictions['transformer'] = transformer_records(model, test, device, save_odds=True)
         checkpoint = {'format_version': 2, 'config': model.config,
                       'state_dict': {k: v.cpu() for k, v in model.state_dict().items()},
                       'feature_matrix': model.song_features.cpu() if model.song_features is not None else None,
                       'vocab': corpus.vocab, 'titles': corpus.titles, 'manifest': corpus.manifest,
-                      'feature_manifest': corpus.feature_manifest, 'training_history': model.training_history,
+                      'best_epoch': model.best_epoch, 'feature_manifest': corpus.feature_manifest, 'training_history': model.training_history,
                       'seed': args.seed, 'checkpoint_kind': 'best validation model for inference; not optimizer-resumable'}
         torch.save(checkpoint, run_dir / 'checkpoint.pt')
         if args.save:
             args.save.parent.mkdir(parents=True, exist_ok=True)
             torch.save(checkpoint, args.save)
+    model_seconds = time.perf_counter() - start
+    predictions.update({name: count_records(model, test, save_odds=True) for name, model in models.items()})
     metrics = {name: summarize(rows, corpus.first_song_id) for name, rows in predictions.items()}
     comparisons = {f'{name}_minus_context-bigram': paired_date_bootstrap(rows, predictions['context-bigram'], corpus.first_song_id, args.seed)
                    for name, rows in predictions.items() if name != 'context-bigram'}
@@ -232,12 +258,13 @@ def main():
         raise RuntimeError('Source files changed during training; the incomplete run must be repeated')
     manifest = {**corpus.manifest,
                 'source_files_sha256': source_hashes,
+                'neural_training': neural_settings,
                 'training_settings': {'batch_size': 32, 'lr': .0003, 'weight_decay': .01, 'label_smoothing': .05, 'patience': 8}, 'features': corpus.feature_manifest, 'vocab': corpus.vocab,
                 'selected_baselines': selected, 'arguments': {k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()},
                 'python': platform.python_version(), 'platform': platform.platform(),
                 'packages': {name: importlib.metadata.version(name) for name in ['numpy', 'torch']},
                 'git_commit': git.stdout.strip(), 'working_tree_dirty': bool(status.stdout),
-                'device': device, 'model_stage_seconds': round(time.perf_counter() - start, 3)}
+                'device': device, 'model_stage_seconds': round(model_seconds, 3)}
     write_json(run_dir / 'manifest.json', manifest, pretty=True)
     write_json(run_dir / 'metrics.json', {'models': metrics, 'paired_comparisons': comparisons}, pretty=True)
     write_json(run_dir / 'predictions.json', predictions)

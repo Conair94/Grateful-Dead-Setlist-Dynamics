@@ -18,11 +18,15 @@ The default temporal split keeps every show on a date together. For the preserve
 
 Song vocabulary is fitted on training only: 454 known song IDs plus an explicit `<NEW_SONG>` category, with 466 total input tokens including structure/eras. There are 610 unseen-identity targets among 3,520 test song targets. NEW_SONG predicts an unknown category, not the exact identity of a debut; known-song and new-song metrics are separate. No adaptive vocabulary updates are implemented.
 
-`--split random` is retrospective interpolation. `--vocabulary catalog` is an explicit retrospective option supported only with random splitting. Neither setting is labeled historical forecasting. Show IDs and source target identities are retained in split/prediction files regardless of vocabulary policy.
+`--split era-stratified` shuffles dates within each represented calendar-era bucket using the run seed, then assigns approximately 80%/10%/10% of its dates to training, validation and test. Each era needs at least three dates. This estimates retrospective within-era performance and keeps all entries and shows on the same date together.
+
+`--split random` is retrospective interpolation. `--vocabulary catalog` is an explicit retrospective option supported with random or era-stratified splitting. Neither setting is labeled historical forecasting. Show IDs and source target identities are retained in split/prediction files regardless of vocabulary policy.
 
 ## Models and evaluation
 
-Unigram, smoothed bigram, and a backoff bigram conditioned on era, observed set count and prefix position provide the count baselines. Smoothing is selected from 0.01/0.1/1.0 using validation show-mean song NLL. The transformer uses three layers, 128-dimensional embeddings, four heads, tied weights, dropout 0.3 and a fixed 128-token context. Its attention is causal.
+Unigram, smoothed bigram, and a backoff bigram conditioned on era, observed set count and prefix position provide the count baselines. Smoothing is selected from 0.01/0.1/1.0 using validation show-mean song NLL. The default transformer uses three layers, 128-dimensional embeddings, four heads, tied weights, dropout 0.3 and a fixed 128-token context. Its attention is causal. The `--architecture tiny` preset uses one layer, width 32, two heads, feed-forward width 64 and a 64-token context. The medium preset uses two layers, width 48, four heads, feed-forward width 96 and 64 positions. The number of tied embedding parameters depends on the training vocabulary.
+
+Use `--calendar year` to replace the era token with an input-only concert-year token. The split still uses the same date groups and era strata. Years absent from the training partition receive a dedicated unseen-year input. The original `--calendar era` behavior is the default.
 
 All models share the same valid output support: song IDs, NEW_SONG, recorded breaks and END. PAD, START and era tokens have zero predictive probability. Training and evaluation both omit era-to-START and padding. Label smoothing applies only to legal targets. Song-only metrics select song-target positions without an oracle restriction of the next-token distribution.
 

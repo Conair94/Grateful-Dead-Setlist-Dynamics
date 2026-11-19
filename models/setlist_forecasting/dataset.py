@@ -24,20 +24,28 @@ def era_token(bucket):
 
 def split_shows(shows, mode='temporal', seed=42, train=.8, val=.1):
     """Keep same-date events together; ratios apply to date groups, not prefixes."""
-    if mode not in ('random', 'temporal') or not 0 < train < 1 or not 0 < val < 1 - train:
+    if mode not in ('random', 'temporal', 'era-stratified') or not 0 < train < 1 or not 0 < val < 1 - train:
         raise ValueError('Invalid split mode or fractions')
     groups = defaultdict(list)
     for show in sorted(shows, key=lambda s: (s['date'], s.get('show_id', ''))):
         groups[show['date']].append(show)
-    dates = sorted(groups)
-    if len(dates) < 3:
-        raise ValueError('At least three distinct dates are required for train/validation/test')
-    if mode == 'random':
-        random.Random(seed).shuffle(dates)
-    n_train = min(len(dates) - 2, max(1, int(len(dates) * train)))
-    n_val = min(len(dates) - n_train - 1, max(1, int(len(dates) * val)))
-    return tuple([show for day in subset for show in groups[day]] for subset in
-                 [dates[:n_train], dates[n_train:n_train + n_val], dates[n_train + n_val:]])
+    strata = defaultdict(list)
+    for day in sorted(groups):
+        stratum = era_bucket(int(day[:4])) if mode == 'era-stratified' else 'all'
+        strata[stratum].append(day)
+    if not strata or any(len(dates) < 3 for dates in strata.values()):
+        raise ValueError('Each represented stratum needs at least three distinct dates')
+    rng = random.Random(seed)
+    parts = ([], [], [])
+    for dates in strata.values():
+        if mode != 'temporal':
+            rng.shuffle(dates)
+        n_train = min(len(dates) - 2, max(1, int(len(dates) * train)))
+        n_val = min(len(dates) - n_train - 1, max(1, int(len(dates) * val)))
+        partitions = (dates[:n_train], dates[n_train:n_train + n_val], dates[n_train + n_val:])
+        for part, days in zip(parts, partitions):
+            part.extend(show for day in days for show in groups[day])
+    return parts
 
 
 @dataclass
@@ -71,7 +79,9 @@ class SetlistCorpus:
 
 
 def load_corpus(db_path=SOURCE_DB, refined_dir=ROOT / 'data/refined', with_features=False,
-                split='temporal', seed=42, vocabulary='training'):
+                split='temporal', seed=42, vocabulary='training', calendar='era'):
+    if calendar not in ('era', 'year'):
+        raise ValueError('Calendar prefix must be era or year')
     if vocabulary not in ('training', 'catalog'):
         raise ValueError('Vocabulary policy must be training or catalog')
     if vocabulary == 'catalog' and split == 'temporal':
@@ -82,7 +92,8 @@ def load_corpus(db_path=SOURCE_DB, refined_dir=ROOT / 'data/refined', with_featu
         if not show['sequence_eligible']:
             continue
         bucket = era_bucket(int(show['date'][:4]))
-        tokens = [era_token(bucket), START]
+        prefix = era_token(bucket) if calendar == 'era' else f"<YEAR_{show['date'][:4]}>"
+        tokens = [prefix, START]
         for i, group in enumerate(show['sets']):
             if i:
                 tokens.append(ENCORE_BREAK if group['role'] == 'encore' else SET_BREAK)
@@ -93,14 +104,20 @@ def load_corpus(db_path=SOURCE_DB, refined_dir=ROOT / 'data/refined', with_featu
     titles = {s['song_id']: s['title'] for s in data['songs']}
     train_ids = {t for show in train for t in show['tokens'] if t in titles}
     known = sorted(train_ids if vocabulary == 'training' else titles)
-    vocab = STRUCTURAL + [era_token(b) for b in ERA_BUCKETS] + [UNKNOWN] + known
+    calendar_tokens = [era_token(b) for b in ERA_BUCKETS]
+    if calendar == 'year':
+        calendar_tokens = sorted({s['tokens'][0] for s in train}) + ['<YEAR_UNSEEN>']
+    vocab = STRUCTURAL + calendar_tokens + [UNKNOWN] + known
     token_to_id = {token: i for i, token in enumerate(vocab)}
     splits = {}
     for name, part in [('train', train), ('validation', val), ('test', test)]:
         splits[name] = [{**show, 'source_tokens': show['tokens'],
                          'tokens': [token_to_id.get(t, token_to_id[UNKNOWN]) for t in show['tokens']]}
                         for show in part]
-    manifest = {**data['manifest'], 'split': split, 'seed': seed, 'vocabulary_policy': vocabulary,
+        if calendar == 'year':
+            for show in splits[name]:
+                show['tokens'][0] = token_to_id.get(show['source_tokens'][0], token_to_id['<YEAR_UNSEEN>'])
+    manifest = {**data['manifest'], 'split': split, 'seed': seed, 'vocabulary_policy': vocabulary, 'calendar': calendar,
                 'target_policy': 'next recorded token; NEW_SONG for unseen identities; no PAD/START/era outputs',
                 'split_ids': {name: [s['show_id'] for s in part] for name, part in splits.items()},
                 'split_dates': {name: {'first': min(s['date'] for s in part), 'last': max(s['date'] for s in part), 'shows': len(part)}
