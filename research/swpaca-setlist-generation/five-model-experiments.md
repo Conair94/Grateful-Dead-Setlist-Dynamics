@@ -1,5 +1,7 @@
 # Five next-song experiments on the same held-out shows
 
+Run paths under `models/runs/` refer to the local experiment archive. The linked reports and figures are included here.
+
 **The larger transformer won on validation song log loss and carried that advantage through to test.** It assigned better probabilities to the recorded songs than either original model. A 50/50 probability blend of the earlier tiny transformer and context Markov model nearly matched it. The context Markov model remains a strong comparison when only the opener has been revealed.
 
 | Model | Validation loss, mean by show | Test loss, pooled | Test top five | Top five after 1 / 2 / 3 opening songs |
@@ -14,7 +16,7 @@
 
 The test contains 202 previously reserved shows across all six calendar eras, with 3,810 song targets. The opening columns score the very next song using the same 197 shows at every prompt length. Era strata, date-grouped splits (1,571 / 194 / 202 shows), source snapshot, song identities, legal outcomes, seed and training-only song vocabulary match the prior experiment. The year model changes input IDs, so results were paired by show, position and original target identity. These results reuse an already examined test split. A fresh tour-blocked evaluation would estimate how well the selected model transfers to different runs of concerts.
 
-When allowed to generate the rest of the show without further hints, the larger transformer reached **18.5%, 19.0% and 18.9% ordered-song overlap** from one, two and three opening songs. The prior tiny model scored 17.4%, 17.1% and 17.0%; context Markov scored about 13% throughout. The larger model’s remaining song count was off by about 3.4 on average, and none of its 2,955 draws reproduced the exact remainder. Overlap is twice the longest shared song subsequence divided by the combined lengths of the two continuations. [Generated and recorded completions](../../models/runs/five-models/capacity/completion-examples.md)
+When allowed to generate the rest of the show without further hints, the larger transformer reached **18.5%, 19.0% and 18.9% ordered-song overlap** from one, two and three opening songs. The prior tiny model scored 17.4%, 17.1% and 17.0%; context Markov scored about 13% throughout. The larger model’s remaining song count was off by about 3.4 on average, and none of its 2,955 draws reproduced the exact remainder. Overlap is twice the longest shared song subsequence divided by the combined lengths of the two continuations. [Generated and recorded completions](results/five-models/completion-examples.md)
 
 ## What changed
 
@@ -26,4 +28,4 @@ When allowed to generate the rest of the show without further hints, the larger 
 
 All settings were selected by validation show-mean song loss. The count-model backoff grid was 1, 3, 10, 30, 100, 300 and 1,000. The two neural fits retained seed 42, AdamW at 0.0003, eight-epoch patience and the two-thread CPU setting. Their reported wall times include validation and overlap on the same i7-11700 host. Ten model and regression tests passed.
 
-[Full comparisons and bootstrap intervals](../../models/runs/five-models/comparison.json) · [Year-conditioned samples](../../models/runs/five-models/year-sample-metrics.json) · [Model artifacts, fit grids, logs and checkpoints](../../models/runs/five-models/) · [Reproduction commands](../../models/runs/five-models/reproduce.sh) · [Independent era discovery](setlist-similarity-and-eras.md)
+[Full comparisons and bootstrap intervals](results/five-models/comparison.json) · [Year-conditioned samples](results/five-models/year-sample-metrics.json) · Model artifacts, fit grids, logs and checkpoints (`models/runs/five-models`) · [Reproduction commands](reproduce-five-models.sh) · [Independent era discovery](setlist-similarity-and-eras.md)

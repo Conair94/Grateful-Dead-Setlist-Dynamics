@@ -1,5 +1,7 @@
 # Does the show so far help predict the next song?
 
+Run paths under `models/runs/` refer to the local experiment archive. The linked reports and figures are included here.
+
 **November 18, 2026.** On 196 held-out shows from 1993–1995, the tiny transformer put better odds on familiar songs and recognized recorded set boundaries more reliably. It left so little probability for repertoire introduced after the training cutoff that its overall song log loss was effectively tied with the context-conditioned Markov model. Training and validation took **196.93 seconds** on the homelab Intel Core i7-11700 using two CPU threads. Epoch one took 0.49 seconds.
 
 | Model | Validation song loss, mean by show | Test song loss, pooled | Test song top five |
@@ -15,7 +17,7 @@ Validation selected count smoothing of 1.0 for frequency and 0.1 for both bigram
 
 ## Hearing the forecast change
 
-At the Dean Smith Center in Chapel Hill on March 24, 1993, the odds shifted from anticipating a set ending to guessing the next opener. Later, both models anticipated Not Fade Away one song early. Each cell below shows the model's first choice and its probability before the next entry was revealed. [Replay every entry with both top fives and odds on the actual answer](../../models/runs/swpaca-tiny-cpu-20261118/replay.md).
+At the Dean Smith Center in Chapel Hill on March 24, 1993, the odds shifted from anticipating a set ending to guessing the next opener. Later, both models anticipated Not Fade Away one song early. Each cell below shows the model's first choice and its probability before the next entry was revealed. [Replay every entry with both top fives and odds on the actual answer](results/first-pilot/replay.md).
 
 | Last revealed | Transformer favorite | Context Markov favorite | Recorded next |
 | --- | --- | --- | --- |
@@ -30,7 +32,7 @@ Two other shows make the contribution of earlier entries visible. On December 10
 
 **A confident miss.** On October 1, 1994 both models gave Drums a majority after Terrapin Station (79.8% transformer, 52.9% Markov). The recorded next entry was Jam, at 0.056% and 0.224% respectively. Across the 3,520 song targets, the transformer missed 130 times with at least 50% on its first choice, versus eight for context Markov. These counts include forecasts of a break when a song followed.
 
-**Generation.** The 1975–1979 transformer draw opened its second set with Scarlet Begonias → Fire on the Mountain → Terrapin Station. Its first set repeated Greatest Story Ever Told back to back. The paired Markov draw reached five sets and hit the length cap. The six samples preserve repetitions and stopping reasons. Earlier-era samples are demonstrations pending an era-stratified evaluation. [Read both models' setlists for all three era prompts](../../models/runs/swpaca-tiny-cpu-20261118/samples.md).
+**Generation.** The 1975–1979 transformer draw opened its second set with Scarlet Begonias → Fire on the Mountain → Terrapin Station. Its first set repeated Greatest Story Ever Told back to back. The paired Markov draw reached five sets and hit the length cap. The six samples preserve repetitions and stopping reasons. Earlier-era samples are demonstrations pending an era-stratified evaluation. [Read both models' setlists for all three era prompts](results/first-pilot/samples.md).
 
 **Next experiment.** Teach the model how much probability to reserve for unseen repertoire. Within training, use successive historical cutoffs to label entries whose identities were absent at each cutoff. Fit a probability for NEW_SONG from those examples, preserving the relative odds among the other outcomes. Compare that single change with the original at reserved chronological cutoffs. It directly tests whether the known-song gain survives once both familiar and unfamiliar songs receive realistic odds.
 
@@ -48,7 +50,7 @@ OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 .venv/cpu/bin/python -m models.setlist_forec
   --seed 42 --epochs 1000 --run-dir models/runs/swpaca-tiny-cpu-20261118
 ```
 
-For a repeat, supply a fresh output path to [reproduce.sh](../../models/runs/swpaca-tiny-cpu-20261118/reproduce.sh). The [local run directory](../../models/runs/swpaca-tiny-cpu-20261118/) contains the selected checkpoint, validation history, ranked test predictions, metrics, split IDs, input and source hashes, package versions, test and training logs, and the trainer patch against `40dadf7`. To regenerate the replay and samples from the saved run, execute
+For a repeat, supply a fresh output path to [reproduce.sh](reproduce-first-pilot.sh). The local run directory (`models/runs/swpaca-tiny-cpu-20261118`) contains the selected checkpoint, validation history, ranked test predictions, metrics, split IDs, input and source hashes, package versions, test and training logs, and the trainer patch against `40dadf7`. To regenerate the replay and samples from the saved run, execute
 
 ```bash
 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 .venv/cpu/bin/python models/runs/swpaca-tiny-cpu-20261118/illustrate.py

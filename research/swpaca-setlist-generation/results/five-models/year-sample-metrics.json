@@ -1,0 +1,17 @@
+{
+  "totals": {
+    "era": {
+      "known_songs": 48617,
+      "later_first_seen": 5735,
+      "over_five_years_later": 1149,
+      "unknown": 3
+    },
+    "year": {
+      "known_songs": 48841,
+      "later_first_seen": 4880,
+      "over_five_years_later": 1199,
+      "unknown": 3
+    }
+  },
+  "paired_draws": 2955
+}
